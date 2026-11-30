@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from predictor.data import generate_demo
-from predictor.features import build_table
+from predictor.features import RatingEngine, build_table
 from predictor.models import matrix_to_probs, score_matrix
 from predictor import injuries as inj
 
@@ -35,6 +35,21 @@ class TestCore(unittest.TestCase):
         pd.testing.assert_series_equal(base.loc[i, cols], alt.loc[i, cols])
         # ...but it should change later rows
         self.assertFalse(base.loc[i + 100, cols].equals(alt.loc[i + 100, cols]))
+
+    def test_attack_defence_rewards_goals(self):
+        eng = RatingEngine()
+        before = eng.expected_goals("A", "B", True)[0]
+        eng.update("A", "B", 4, 0, "2020-01-01", True, "Friendly")
+        after_a, after_b = eng.expected_goals("A", "B", True)
+        self.assertGreater(after_a, before)
+        self.assertLess(after_b, before)
+
+    def test_injury_lowers_own_expected_goals(self):
+        eng = RatingEngine()
+        clean = eng.features("A", "B", "2020-01-01", True, "")
+        hurt = eng.features("A", "B", "2020-01-01", True, "", home_penalty=60)
+        self.assertLess(hurt["xg_h"], clean["xg_h"])
+        self.assertGreater(hurt["xg_a"], clean["xg_a"])
 
     def test_injury_penalty_monotonic_and_capped(self):
         small = inj.penalty([{"importance": 0.2, "status": "out"}])[0]

@@ -1,6 +1,6 @@
 """Two models and their blend.
 
-RatingsModel  : Elo difference + EWMA attack/defence -> Poisson goal rates
+RatingsModel  : Elo difference + opponent-adjusted attack/defence -> Poisson goal rates
                 -> scoreline matrix -> home/draw/away probabilities.
 MLModel       : gradient-boosted classifier on the full feature set.
 Ensemble      : convex blend, weight tuned on a time-ordered validation slice.
@@ -15,16 +15,16 @@ from scipy.stats import poisson
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression, PoissonRegressor
 
-from .features import AVG_GOALS
 
 ML_FEATURES = ["elo_h", "elo_a", "elo_diff", "neutral", "form_h", "form_a",
                "gf_h", "ga_h", "gf_a", "ga_a", "n_h", "n_a", "rest_h", "rest_a",
-               "h2h", "h2h_n", "importance"]
+               "h2h", "h2h_n", "importance", "xg_h", "xg_a"]
+HALF_LIFE_DAYS = 2920.0  # training-sample recency weighting
 MAX_GOALS = 10
 DC_RHO = -0.05          # Dixon-Coles low-score correlation
 
 
-def recency_weights(dates: pd.Series, half_life_days: float = 1460.0) -> np.ndarray:
+def recency_weights(dates: pd.Series, half_life_days: float = HALF_LIFE_DAYS) -> np.ndarray:
     age = (dates.max() - dates).dt.days.to_numpy(dtype=float)
     return 0.5 ** (age / half_life_days)
 
@@ -44,23 +44,22 @@ def matrix_to_probs(m: np.ndarray) -> np.ndarray:
 
 
 def _poisson_X(t: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    lg = lambda s: np.log(np.clip(s, 0.15, None) / AVG_GOALS)
     d = t["elo_diff"].to_numpy() / 400.0
     home = 1.0 - t["neutral"].to_numpy()
-    xh = np.column_stack([lg(t["gf_h"]), lg(t["ga_a"]), d, home])
-    xa = np.column_stack([lg(t["gf_a"]), lg(t["ga_h"]), -d, home])
+    xh = np.column_stack([np.log(t["xg_h"]), d, home])
+    xa = np.column_stack([np.log(t["xg_a"]), -d, home])
     return xh, xa
 
 
 class RatingsModel:
     def __init__(self) -> None:
-        self.h = PoissonRegressor(alpha=1e-4, max_iter=500)
-        self.a = PoissonRegressor(alpha=1e-4, max_iter=500)
+        self.h = PoissonRegressor(alpha=1e-4, max_iter=1000)
+        self.a = PoissonRegressor(alpha=1e-4, max_iter=1000)
 
     def fit(self, t: pd.DataFrame, w: np.ndarray | None = None) -> "RatingsModel":
         xh, xa = _poisson_X(t)
-        self.h.fit(xh, t["hs"], sample_weight=w)
-        self.a.fit(xa, t["as_"], sample_weight=w)
+        self.h.fit(xh, t["hs"].clip(upper=8), sample_weight=w)
+        self.a.fit(xa, t["as_"].clip(upper=8), sample_weight=w)
         return self
 
     def rates(self, t: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -76,8 +75,8 @@ class RatingsModel:
 class MLModel:
     def __init__(self) -> None:
         self.clf = HistGradientBoostingClassifier(
-            max_depth=4, learning_rate=0.05, max_iter=250, l2_regularization=2.0,
-            min_samples_leaf=40, random_state=0)
+            max_depth=2, learning_rate=0.03, max_iter=250, l2_regularization=2.0,
+            min_samples_leaf=200, early_stopping=False, random_state=0)
 
     def fit(self, t: pd.DataFrame, w: np.ndarray | None = None) -> "MLModel":
         self.clf.fit(t[ML_FEATURES], t["y"], sample_weight=w)
@@ -107,6 +106,15 @@ def metrics(p: np.ndarray, y: np.ndarray) -> dict:
 def tune_weight(p_ratings: np.ndarray, p_ml: np.ndarray, y: np.ndarray) -> float:
     grid = np.linspace(0, 1, 21)
     return float(grid[int(np.argmin([log_loss(blend(p_ratings, p_ml, w), y) for w in grid]))])
+
+
+def calibration(p: np.ndarray, y: np.ndarray, bins: int = 10) -> list[dict]:
+    """Compare stated probabilities (all three outcomes) with how often they happened."""
+    prob, hit = p.ravel(), np.eye(3)[y].ravel()
+    idx = np.minimum((prob * bins).astype(int), bins - 1)
+    return [{"low": i / bins, "high": (i + 1) / bins, "predicted": float(prob[idx == i].mean()),
+             "observed": float(hit[idx == i].mean()), "n": int((idx == i).sum())}
+            for i in range(bins) if (idx == i).any()]
 
 
 def baselines(train: pd.DataFrame, test: pd.DataFrame) -> dict:

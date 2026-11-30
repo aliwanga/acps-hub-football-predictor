@@ -7,6 +7,7 @@
 <meta name="description" content="Football match predictions from Elo ratings, Poisson goal models and machine learning, adjusted for injuries.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%BD%3C/text%3E%3C/svg%3E">
 <style>
+  summary{cursor:pointer}
   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
         --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#4ade80;--bad:#f87171}
   @media (prefers-color-scheme: light){
@@ -91,6 +92,12 @@
       <p class="mut" id="wml"></p>
     </div>
   </div>
+  <details class="card" id="acc" hidden>
+    <summary>How accurate is this?</summary>
+    <p class="mut" id="acc-sum"></p>
+    <table id="acc-cal"></table>
+    <p class="mut">In a well-calibrated model the last two columns are close. Rows with few matches are noisier. Injury adjustments are not covered by this test.</p>
+  </details>
   <p class="mut">Predictions are probabilities from historical patterns, not certainties. Football has a lot of randomness.</p>
   <footer>
     <b>© 2026 ACPS HUB. All rights reserved.</b><br>
@@ -121,7 +128,19 @@ apiTeams().then(d => {
   $('teams').innerHTML = d.teams.map(t => `<option value="${esc(t.name)}">${t.elo}</option>`).join('');
   $('demo').hidden = !d.data_is_demo;
   $('sub').textContent += ` Data through ${d.data_through}.` + (d.static_edition ? ' Updated daily.' : '');
+  (d.report ? Promise.resolve(d.report) : fetch('/api/model').then(r => r.json())).then(showAccuracy).catch(() => {});
 }).catch(e => { $('err').textContent = 'Could not load model data: ' + e.message; });
+
+function showAccuracy(r) {
+  const e = r.ensemble, base = r.baselines.class_prior;
+  $('acc-sum').textContent = `Tested on ${e.n.toLocaleString()} matches from the last ${r.test_window_days} days that the tested models were not trained on. ` +
+    `The most likely result was right ${(e.accuracy * 100).toFixed(1)}% of the time (using only overall result frequencies: ${(base.accuracy * 100).toFixed(1)}%). ` +
+    `Log loss ${e.log_loss.toFixed(3)} (frequencies only: ${base.log_loss.toFixed(3)}; lower is better).`;
+  const pc = v => (v * 100).toFixed(0) + '%';
+  $('acc-cal').innerHTML = '<tr><th>When we said</th><th>Cases</th><th>Average forecast</th><th>It happened</th></tr>' +
+    (r.calibration || []).map(b => `<tr><td>${pc(b.low)}–${pc(b.high)}</td><td>${b.n}</td><td>${pc(b.predicted)}</td><td>${pc(b.observed)}</td></tr>`).join('');
+  $('acc').hidden = false;
+}
 
 function addInj(side) {
   const div = document.createElement('div');

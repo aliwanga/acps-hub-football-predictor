@@ -12,17 +12,19 @@ import pandas as pd
 from . import injuries as inj
 from .data import ROOT, load_matches
 from .features import build_table
-from .models import (MLModel, RatingsModel, baselines, blend, metrics, recency_weights,
-                     score_matrix, matrix_to_probs, tune_weight)
+from .models import (MLModel, RatingsModel, baselines, blend, calibration, metrics,
+                     recency_weights, score_matrix, matrix_to_probs, tune_weight)
 
 MODEL_PATH = ROOT / "model" / "predictor.joblib"
 MIN_GAMES = 5
+TRAIN_FROM = "2000-01-01"   # older matches still warm up the ratings, but don't train the models
 
 
 def train(test_days: int = 365, verbose: bool = True) -> dict:
     matches, is_demo = load_matches()
     table, engine = build_table(matches)
-    usable = table[(table.n_h >= MIN_GAMES) & (table.n_a >= MIN_GAMES)].reset_index(drop=True)
+    usable = table[(table.n_h >= MIN_GAMES) & (table.n_a >= MIN_GAMES)
+                   & (table.date >= TRAIN_FROM)].reset_index(drop=True)
     last = usable["date"].max()
     cutoff = last - pd.Timedelta(days=test_days)
     train_all = usable[usable["date"] < cutoff].reset_index(drop=True)
@@ -53,6 +55,7 @@ def train(test_days: int = 365, verbose: bool = True) -> dict:
         "ml": metrics(pm, y),
         "ensemble": metrics(blend(pr, pm, w_ml), y),
         "baselines": baselines(train_all, test),
+        "calibration": calibration(blend(pr, pm, w_ml), y),
     }
 
     # 3) final production models use every usable match

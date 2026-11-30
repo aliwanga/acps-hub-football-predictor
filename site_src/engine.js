@@ -8,7 +8,7 @@
     const teams = M.teams;
     const byName = new Map(teams.map((t, i) => [t.n, i]));
     const byLower = new Map(teams.map((t, i) => [t.n.toLowerCase(), i]));
-    const lg = (v) => Math.log(Math.max(v, C.rate_clip[0]) / C.avg_goals);
+    const clipLog = (v) => Math.min(Math.max(v, C.ad_log_clip[0]), C.ad_log_clip[1]);
     const clip = (v) => Math.min(Math.max(v, C.rate_clip[0]), C.rate_clip[1]);
     const pct = (v) => Math.round(v * 1000) / 10;
 
@@ -118,9 +118,14 @@
       const [h2h, h2hN] = h2hFeature(hi, ai);
       const restH = restDays(H.last, date), restA = restDays(A.last, date);
 
+      // opponent-adjusted expected goals, shifted by injuries
+      const shift = Math.exp(C.xg_per_elo * (ap.pen - hp.pen));
+      const xgH = Math.exp(clipLog(C.ad_base + H.att - A.dfn + (neutral ? 0 : C.ad_home))) * shift;
+      const xgA = Math.exp(clipLog(C.ad_base + A.att - H.dfn)) / shift;
+
       // ratings model (Poisson)
       const d = eloDiff / 400, home = neutral ? 0 : 1;
-      const xh = [lg(H.gf), lg(A.ga), d, home], xa = [lg(A.gf), lg(H.ga), -d, home];
+      const xh = [Math.log(xgH), d, home], xa = [Math.log(xgA), -d, home];
       const lin = (m, x) => m.b + m.w.reduce((s, w, k) => s + w * x[k], 0);
       const lh = clip(Math.exp(lin(M.poisson.home, xh))), la = clip(Math.exp(lin(M.poisson.away, xa)));
       const mat = scoreMatrix(lh, la);
@@ -129,7 +134,7 @@
       // ML model
       const feat = { elo_h: eloH, elo_a: eloA, elo_diff: eloDiff, neutral: neutral ? 1 : 0, form_h: H.form, form_a: A.form,
         gf_h: H.gf, ga_h: H.ga, gf_a: A.gf, ga_a: A.ga, n_h: H.games, n_a: A.games, rest_h: restH, rest_a: restA,
-        h2h, h2h_n: h2hN, importance: C.default_importance };
+        h2h, h2h_n: h2hN, importance: C.default_importance, xg_h: xgH, xg_a: xgA };
       const pm = mlProbs(M.ml.features.map((f) => feat[f]));
 
       const w = M.w_ml;
@@ -169,6 +174,7 @@
         teams: teams.map((t) => ({ name: t.n, elo: Math.round(t.elo), games: t.games, last_played: t.last }))
           .sort((a, b) => b.elo - a.elo),
         data_is_demo: M.is_demo, data_through: M.data_through, static_edition: true,
+        report: M.report,
       };
     }
 
