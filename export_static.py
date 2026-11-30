@@ -18,7 +18,8 @@ import numpy as np
 import pandas as pd
 
 from predictor import injuries as inj
-from predictor.features import AVG_GOALS, HOME_ADV, tournament_k
+from predictor.features import (AD_BASE, AD_HOME, AD_LOG_CLIP, HOME_ADV, XG_PER_ELO,
+                                tournament_k)
 from predictor.models import DC_RHO, MAX_GOALS, ML_FEATURES
 from predictor.service import Predictor
 
@@ -65,6 +66,7 @@ def build_model(p: Predictor) -> dict:
         st = p.engine.teams[t["name"]]
         out_teams.append({
             "n": t["name"], "elo": round(st.elo, 4), "gf": round(st.gf, 5), "ga": round(st.ga, 5),
+            "att": round(st.att, 6), "dfn": round(st.dfn, 6),
             "games": st.n, "form": round(float(np.mean(st.form)), 5) if st.form else 0.5,
             "last": str(st.last_date.date()),
         })
@@ -75,14 +77,16 @@ def build_model(p: Predictor) -> dict:
 
     rp = p.ratings
     return {
-        "version": 1,
+        "version": 2,
         "data_through": p.report["data_through"],
         "is_demo": p.report["is_demo"],
         "w_ml": p.w_ml,
         "report": {k: p.report[k] for k in ("ratings", "ml", "ensemble", "baselines",
-                                            "train_matches", "test_matches", "test_window_days")},
+                                            "train_matches", "test_matches", "test_window_days",
+                                            "calibration")},
         "consts": {
-            "home_adv": HOME_ADV, "avg_goals": AVG_GOALS, "dc_rho": DC_RHO, "max_goals": MAX_GOALS,
+            "home_adv": HOME_ADV, "ad_base": AD_BASE, "ad_home": AD_HOME,
+            "ad_log_clip": list(AD_LOG_CLIP), "xg_per_elo": XG_PER_ELO, "dc_rho": DC_RHO, "max_goals": MAX_GOALS,
             "rate_clip": list(RATE_CLIP), "default_importance": tournament_k(""), "rest_cap": 60,
             "status_weight": inj.STATUS_WEIGHT, "elo_per_impact": inj.ELO_PER_IMPACT,
             "max_penalty": inj.MAX_PENALTY, "max_injury_entries": 40,
@@ -108,7 +112,8 @@ def self_check(p: Predictor, model: dict) -> None:
         "n_h": rng.integers(5, 500, 200), "n_a": rng.integers(5, 500, 200),
         "rest_h": rng.integers(0, 61, 200), "rest_a": rng.integers(0, 61, 200),
         "h2h": rng.random(200), "h2h_n": rng.integers(0, 6, 200),
-        "importance": rng.choice([20, 30, 40, 60], 200)})
+        "importance": rng.choice([20, 30, 40, 60], 200),
+        "xg_h": rng.uniform(0.2, 4.0, 200), "xg_a": rng.uniform(0.2, 4.0, 200)})
     X["elo_diff"] = X["elo_h"] - X["elo_a"] + (1 - X["neutral"]) * HOME_ADV
     X = X[ML_FEATURES]
     want = p.ml.clf.predict_proba(X)

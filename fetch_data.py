@@ -5,7 +5,8 @@ Sources (free, public):
   * Club leagues worldwide             - football-data.co.uk (main + "extra" leagues)
 
     python fetch_data.py                 # everything
-    python fetch_data.py --since 2014    # only matches from 2014 onwards
+    python fetch_data.py --since 2014    # club matches from 2014 onwards
+    python fetch_data.py --intl-since 1960   # shorter international history
     python fetch_data.py --no-clubs      # international teams only
 
 Check each source's terms before using the data commercially. Sources that fail
@@ -81,7 +82,9 @@ def extra_leagues() -> list[pd.DataFrame]:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--since", type=int, default=2012, help="first year to keep")
+    ap.add_argument("--since", type=int, default=2012, help="first year of club matches to keep")
+    ap.add_argument("--intl-since", type=int, default=1872,
+                    help="first year of internationals (long history improves ratings)")
     ap.add_argument("--no-clubs", action="store_true")
     args = ap.parse_args()
 
@@ -89,17 +92,18 @@ if __name__ == "__main__":
     print("International results...")
     intl = international()
     if intl is not None:
-        frames.append(intl)
+        frames.append(intl[pd.to_datetime(intl["date"], errors="coerce").dt.year >= args.intl_since])
     if not args.no_clubs:
         print("Club leagues (main)...")
         frames += main_leagues(args.since)
         print("Club leagues (extra)...")
-        frames += extra_leagues()
+        extra = extra_leagues()   # these files hold all seasons, so filter by year here
+        frames += [e[e["date"].dt.year >= args.since] for e in extra]
     if not frames:
         raise SystemExit("Nothing downloaded. Check your internet connection / firewall.")
 
     df = normalise(pd.concat(frames, ignore_index=True))
-    df = df[df["date"].dt.year >= args.since].drop_duplicates(
+    df = df.drop_duplicates(
         ["date", "home_team", "away_team"]).reset_index(drop=True)
     DATA_DIR.mkdir(exist_ok=True)
     # Safety: a partial download (e.g. a source was down) must not replace good data.

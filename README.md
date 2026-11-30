@@ -4,8 +4,8 @@ Predicts home / draw / away probabilities, expected goals and likely scorelines 
 
 | Component | What it does |
 |---|---|
-| **Ratings model** | Elo ratings (tournament-weighted, goal-difference-aware, home advantage) plus time-smoothed attack/defence strengths feed a Poisson goals model with a Dixon-Coles low-score correction. |
-| **ML model** | Gradient-boosted classifier on Elo, recent form, goals for/against, rest days, head-to-head, venue and competition importance. |
+| **Ratings model** | Elo ratings (tournament-weighted, goal-difference-aware, home advantage) plus opponent-adjusted attack/defence ratings feed a Poisson goals model with a Dixon-Coles low-score correction. |
+| **ML model** | Gradient-boosted classifier on Elo, attack/defence expected goals, recent form, goals for/against, rest days, head-to-head, venue and competition importance. |
 | **Blend** | Weight between the two is tuned on a time-ordered validation slice. |
 | **Injuries** | Each absence has an importance (0-1) and a status (out / doubtful / minor). The total becomes an Elo penalty applied to **both** models. |
 
@@ -71,6 +71,13 @@ Injuries not passed in the request fall back to the lists in `data/injuries.json
 ## Data sources and licences
 
 This repo contains **no match data**; `fetch_data.py` downloads it at run time from third-party sources (martj42/international_results, football-data.co.uk). Those sources have their own licences and terms, so check them before redistributing the data or using it commercially. The licence in this repository covers this code only.
+
+## Backtesting
+`python backtest.py` forecasts each recent year using only earlier years for model
+training, and prints accuracy, log loss, Brier score and ranked probability score.
+Run it before and after any model change, and keep the change only if the scores
+improve (lower is better for all but accuracy). `--years 2019 2023` picks the range.
+Tune on one range and confirm on a later one.
 
 ## Honest limitations
 

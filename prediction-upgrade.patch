@@ -1,0 +1,541 @@
+diff --git a/README.md b/README.md
+index 61b5665..574c435 100644
+--- a/README.md
++++ b/README.md
+@@ -4,8 +4,8 @@ Predicts home / draw / away probabilities, expected goals and likely scorelines
+ 
+ | Component | What it does |
+ |---|---|
+-| **Ratings model** | Elo ratings (tournament-weighted, goal-difference-aware, home advantage) plus time-smoothed attack/defence strengths feed a Poisson goals model with a Dixon-Coles low-score correction. |
+-| **ML model** | Gradient-boosted classifier on Elo, recent form, goals for/against, rest days, head-to-head, venue and competition importance. |
++| **Ratings model** | Elo ratings (tournament-weighted, goal-difference-aware, home advantage) plus opponent-adjusted attack/defence ratings feed a Poisson goals model with a Dixon-Coles low-score correction. |
++| **ML model** | Gradient-boosted classifier on Elo, attack/defence expected goals, recent form, goals for/against, rest days, head-to-head, venue and competition importance. |
+ | **Blend** | Weight between the two is tuned on a time-ordered validation slice. |
+ | **Injuries** | Each absence has an importance (0-1) and a status (out / doubtful / minor). The total becomes an Elo penalty applied to **both** models. |
+ 
+@@ -72,6 +72,13 @@ Injuries not passed in the request fall back to the lists in `data/injuries.json
+ 
+ This repo contains **no match data**; `fetch_data.py` downloads it at run time from third-party sources (martj42/international_results, football-data.co.uk). Those sources have their own licences and terms, so check them before redistributing the data or using it commercially. The licence in this repository covers this code only.
+ 
++## Backtesting
++`python backtest.py` forecasts each recent year using only earlier years for model
++training, and prints accuracy, log loss, Brier score and ranked probability score.
++Run it before and after any model change, and keep the change only if the scores
++improve (lower is better for all but accuracy). `--years 2019 2023` picks the range.
++Tune on one range and confirm on a later one.
++
+ ## Honest limitations
+ 
+ - **Injuries are an assumption, not a learned effect.** No free historical injury dataset exists, so the penalty size (`ELO_PER_IMPACT` in `predictor/injuries.py`) is hand-set. If you get historical injury data (e.g. from a paid API), add it to the feature builder to learn the real effect. Injury lists must be entered manually or fed from an API you license.
+diff --git a/backtest.py b/backtest.py
+new file mode 100644
+index 0000000..75bcb7b
+--- /dev/null
++++ b/backtest.py
+@@ -0,0 +1,72 @@
++"""Walk-forward test: forecast each year with models trained only on earlier years.
++
++    python backtest.py                    # last 3 calendar years in the data
++    python backtest.py --years 2019 2023
++
++Ratings are always computed in date order, so a match never sees its own or any
++later result. The blend weight is tuned inside each training period.
++"""
++import argparse
++
++import numpy as np
++
++from predictor.data import load_matches
++from predictor.features import build_table
++from predictor.models import MLModel, RatingsModel, blend, metrics, recency_weights, tune_weight
++from predictor.service import MIN_GAMES, TRAIN_FROM
++
++
++def rps(p: np.ndarray, y: np.ndarray) -> float:
++    """Ranked probability score for the ordered outcomes home / draw / away."""
++    gap = np.cumsum(p, axis=1) - np.cumsum(np.eye(3)[y], axis=1)
++    return float((gap[:, :2] ** 2).sum(axis=1).mean() / 2)
++
++
++def fit(t):
++    w = recency_weights(t["date"])
++    return RatingsModel().fit(t, w), MLModel().fit(t, w)
++
++
++def main() -> None:
++    matches, is_demo = load_matches()
++    last_year = matches["date"].max().year
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--years", type=int, nargs=2, default=[last_year - 2, last_year],
++                    metavar=("FIRST", "LAST"))
++    args = ap.parse_args()
++    if is_demo:
++        print("*** DEMO DATA: these scores say nothing about real football. ***")
++    table, _ = build_table(matches)
++    usable = table[(table.n_h >= MIN_GAMES) & (table.n_a >= MIN_GAMES)
++                   & (table.date >= TRAIN_FROM)].reset_index(drop=True)
++
++    probs, truth = [], []
++    print(f"{'year':<8}{'matches':>9}{'accuracy':>10}{'log loss':>10}{'brier':>9}{'rps':>9}")
++
++    def show(label, p, y):
++        m = metrics(p, y)
++        print(f"{label:<8}{m['n']:>9}{m['accuracy']:>10.3f}{m['log_loss']:>10.4f}"
++              f"{m['brier']:>9.4f}{rps(p, y):>9.4f}")
++
++    for year in range(args.years[0], args.years[1] + 1):
++        past = usable[usable.date.dt.year < year].reset_index(drop=True)
++        test = usable[usable.date.dt.year == year]
++        if len(past) < 500 or test.empty:
++            print(f"{year:<8}skipped (not enough data)")
++            continue
++        split = int(len(past) * 0.85)
++        r, m = fit(past.iloc[:split])
++        val = past.iloc[split:]
++        weight = tune_weight(r.predict_proba(val), m.predict_proba(val), val["y"].to_numpy())
++        r, m = fit(past)
++        p = blend(r.predict_proba(test), m.predict_proba(test), weight)
++        y = test["y"].to_numpy()
++        show(year, p, y)
++        probs.append(p)
++        truth.append(y)
++    if probs:
++        show("ALL", np.vstack(probs), np.concatenate(truth))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/export_static.py b/export_static.py
+index 1425367..0e71bf3 100644
+--- a/export_static.py
++++ b/export_static.py
+@@ -18,7 +18,8 @@ import numpy as np
+ import pandas as pd
+ 
+ from predictor import injuries as inj
+-from predictor.features import AVG_GOALS, HOME_ADV, tournament_k
++from predictor.features import (AD_BASE, AD_HOME, AD_LOG_CLIP, HOME_ADV, XG_PER_ELO,
++                                tournament_k)
+ from predictor.models import DC_RHO, MAX_GOALS, ML_FEATURES
+ from predictor.service import Predictor
+ 
+@@ -65,6 +66,7 @@ def build_model(p: Predictor) -> dict:
+         st = p.engine.teams[t["name"]]
+         out_teams.append({
+             "n": t["name"], "elo": round(st.elo, 4), "gf": round(st.gf, 5), "ga": round(st.ga, 5),
++            "att": round(st.att, 6), "dfn": round(st.dfn, 6),
+             "games": st.n, "form": round(float(np.mean(st.form)), 5) if st.form else 0.5,
+             "last": str(st.last_date.date()),
+         })
+@@ -75,14 +77,16 @@ def build_model(p: Predictor) -> dict:
+ 
+     rp = p.ratings
+     return {
+-        "version": 1,
++        "version": 2,
+         "data_through": p.report["data_through"],
+         "is_demo": p.report["is_demo"],
+         "w_ml": p.w_ml,
+         "report": {k: p.report[k] for k in ("ratings", "ml", "ensemble", "baselines",
+-                                            "train_matches", "test_matches", "test_window_days")},
++                                            "train_matches", "test_matches", "test_window_days",
++                                            "calibration")},
+         "consts": {
+-            "home_adv": HOME_ADV, "avg_goals": AVG_GOALS, "dc_rho": DC_RHO, "max_goals": MAX_GOALS,
++            "home_adv": HOME_ADV, "ad_base": AD_BASE, "ad_home": AD_HOME,
++            "ad_log_clip": list(AD_LOG_CLIP), "xg_per_elo": XG_PER_ELO, "dc_rho": DC_RHO, "max_goals": MAX_GOALS,
+             "rate_clip": list(RATE_CLIP), "default_importance": tournament_k(""), "rest_cap": 60,
+             "status_weight": inj.STATUS_WEIGHT, "elo_per_impact": inj.ELO_PER_IMPACT,
+             "max_penalty": inj.MAX_PENALTY, "max_injury_entries": 40,
+@@ -108,7 +112,8 @@ def self_check(p: Predictor, model: dict) -> None:
+         "n_h": rng.integers(5, 500, 200), "n_a": rng.integers(5, 500, 200),
+         "rest_h": rng.integers(0, 61, 200), "rest_a": rng.integers(0, 61, 200),
+         "h2h": rng.random(200), "h2h_n": rng.integers(0, 6, 200),
+-        "importance": rng.choice([20, 30, 40, 60], 200)})
++        "importance": rng.choice([20, 30, 40, 60], 200),
++        "xg_h": rng.uniform(0.2, 4.0, 200), "xg_a": rng.uniform(0.2, 4.0, 200)})
+     X["elo_diff"] = X["elo_h"] - X["elo_a"] + (1 - X["neutral"]) * HOME_ADV
+     X = X[ML_FEATURES]
+     want = p.ml.clf.predict_proba(X)
+diff --git a/fetch_data.py b/fetch_data.py
+index bde8975..1b11152 100644
+--- a/fetch_data.py
++++ b/fetch_data.py
+@@ -5,7 +5,8 @@ Sources (free, public):
+   * Club leagues worldwide             - football-data.co.uk (main + "extra" leagues)
+ 
+     python fetch_data.py                 # everything
+-    python fetch_data.py --since 2014    # only matches from 2014 onwards
++    python fetch_data.py --since 2014    # club matches from 2014 onwards
++    python fetch_data.py --intl-since 1960   # shorter international history
+     python fetch_data.py --no-clubs      # international teams only
+ 
+ Check each source's terms before using the data commercially. Sources that fail
+@@ -81,7 +82,9 @@ def extra_leagues() -> list[pd.DataFrame]:
+ 
+ if __name__ == "__main__":
+     ap = argparse.ArgumentParser()
+-    ap.add_argument("--since", type=int, default=2012, help="first year to keep")
++    ap.add_argument("--since", type=int, default=2012, help="first year of club matches to keep")
++    ap.add_argument("--intl-since", type=int, default=1872,
++                    help="first year of internationals (long history improves ratings)")
+     ap.add_argument("--no-clubs", action="store_true")
+     args = ap.parse_args()
+ 
+@@ -89,17 +92,18 @@ if __name__ == "__main__":
+     print("International results...")
+     intl = international()
+     if intl is not None:
+-        frames.append(intl)
++        frames.append(intl[pd.to_datetime(intl["date"], errors="coerce").dt.year >= args.intl_since])
+     if not args.no_clubs:
+         print("Club leagues (main)...")
+         frames += main_leagues(args.since)
+         print("Club leagues (extra)...")
+-        frames += extra_leagues()
++        extra = extra_leagues()   # these files hold all seasons, so filter by year here
++        frames += [e[e["date"].dt.year >= args.since] for e in extra]
+     if not frames:
+         raise SystemExit("Nothing downloaded. Check your internet connection / firewall.")
+ 
+     df = normalise(pd.concat(frames, ignore_index=True))
+-    df = df[df["date"].dt.year >= args.since].drop_duplicates(
++    df = df.drop_duplicates(
+         ["date", "home_team", "away_team"]).reset_index(drop=True)
+     DATA_DIR.mkdir(exist_ok=True)
+     # Safety: a partial download (e.g. a source was down) must not replace good data.
+diff --git a/predictor/features.py b/predictor/features.py
+index ca5ea0a..6630add 100644
+--- a/predictor/features.py
++++ b/predictor/features.py
+@@ -5,6 +5,7 @@ match, then the state is updated with the result.
+ """
+ from __future__ import annotations
+ 
++import math
+ from collections import deque
+ from dataclasses import dataclass, field
+ from datetime import datetime
+@@ -19,6 +20,16 @@ EWMA_ALPHA = 0.08      # long-run smoothing of goals scored / conceded
+ FORM_WINDOW = 5
+ REST_CAP = 60
+ 
++# Opponent-adjusted attack / defence ratings, updated after every match from the
++# gap between actual and expected goals (so scoring against a strong defence
++# counts for more). Settings chosen by walk-forward testing: see backtest.py.
++AD_LR = 0.045               # update speed (friendlies move ratings half as much)
++AD_BASE = math.log(1.2)     # log goals for an average side away from home
++AD_HOME = 0.25              # log-goals home boost
++AD_LOG_CLIP = (-2.5, 1.8)   # keeps expected goals in a sane range
++AD_MAX_ERROR = 4.0          # one freak scoreline can only move a rating so far
++XG_PER_ELO = 0.00195        # log-goals per Elo point (per side); applies injuries to goals
++
+ 
+ def tournament_k(tournament: str) -> float:
+     """Elo K-factor: more important competitions move ratings more."""
+@@ -51,6 +62,8 @@ class TeamState:
+     elo: float = START_ELO
+     gf: float = AVG_GOALS     # EWMA goals scored
+     ga: float = AVG_GOALS     # EWMA goals conceded
++    att: float = 0.0          # opponent-adjusted attack (log scale, 0 = average)
++    dfn: float = 0.0          # opponent-adjusted defence (higher = concedes less)
+     n: int = 0
+     last_date: pd.Timestamp | None = None
+     form: deque = field(default_factory=lambda: deque(maxlen=FORM_WINDOW))  # points (1/0.5/0)
+@@ -81,6 +94,13 @@ class RatingEngine:
+         pts_first = float(np.mean(q))          # from the alphabetically-first team's view
+         return (pts_first if home < away else 1.0 - pts_first), len(q)
+ 
++    def expected_goals(self, home: str, away: str, neutral: bool) -> tuple[float, float]:
++        h, a = self.state(home), self.state(away)
++        lo, hi = AD_LOG_CLIP
++        log_h = AD_BASE + h.att - a.dfn + (0.0 if neutral else AD_HOME)
++        log_a = AD_BASE + a.att - h.dfn
++        return math.exp(min(max(log_h, lo), hi)), math.exp(min(max(log_a, lo), hi))
++
+     # ------------------------------------------------------------------ features
+     def features(self, home: str, away: str, date, neutral: bool, tournament: str,
+                  home_penalty: float = 0.0, away_penalty: float = 0.0) -> dict:
+@@ -90,11 +110,15 @@ class RatingEngine:
+         date = pd.Timestamp(date)
+         elo_h, elo_a = h.elo - home_penalty, a.elo - away_penalty
+         h2h, h2h_n = self._h2h_feature(home, away)
++        xg_h, xg_a = self.expected_goals(home, away, neutral)
++        shift = math.exp(XG_PER_ELO * (away_penalty - home_penalty))
+         rest_h = min((date - h.last_date).days, REST_CAP) if h.last_date is not None else REST_CAP
+         rest_a = min((date - a.last_date).days, REST_CAP) if a.last_date is not None else REST_CAP
+         return {
+             "elo_h": elo_h,
+             "elo_a": elo_a,
++            "xg_h": xg_h * shift,
++            "xg_a": xg_a / shift,
+             "elo_diff": elo_h - elo_a + (0.0 if neutral else HOME_ADV),
+             "neutral": float(neutral),
+             "form_h": float(np.mean(h.form)) if h.form else 0.5,
+@@ -115,6 +139,15 @@ class RatingEngine:
+         expected = 1.0 / (1.0 + 10 ** (-dr / 400.0))
+         actual = 1.0 if hs > as_ else 0.5 if hs == as_ else 0.0
+         delta = k * (actual - expected)
++        xg_h, xg_a = self.expected_goals(home, away, neutral)   # before any update
++        step = AD_LR * (0.5 if "friendly" in str(tournament).lower() else 1.0)
++        err_h = min(max(hs - xg_h, -AD_MAX_ERROR), AD_MAX_ERROR)
++        err_a = min(max(as_ - xg_a, -AD_MAX_ERROR), AD_MAX_ERROR)
++        h.att += step * err_h
++        a.dfn -= step * err_h
++        a.att += step * err_a
++        h.dfn -= step * err_a
++
+         h.elo += delta
+         a.elo -= delta
+ 
+diff --git a/predictor/models.py b/predictor/models.py
+index 6a10c41..c17cc0b 100644
+--- a/predictor/models.py
++++ b/predictor/models.py
+@@ -1,6 +1,6 @@
+ """Two models and their blend.
+ 
+-RatingsModel  : Elo difference + EWMA attack/defence -> Poisson goal rates
++RatingsModel  : Elo difference + opponent-adjusted attack/defence -> Poisson goal rates
+                 -> scoreline matrix -> home/draw/away probabilities.
+ MLModel       : gradient-boosted classifier on the full feature set.
+ Ensemble      : convex blend, weight tuned on a time-ordered validation slice.
+@@ -15,16 +15,16 @@ from scipy.stats import poisson
+ from sklearn.ensemble import HistGradientBoostingClassifier
+ from sklearn.linear_model import LogisticRegression, PoissonRegressor
+ 
+-from .features import AVG_GOALS
+ 
+ ML_FEATURES = ["elo_h", "elo_a", "elo_diff", "neutral", "form_h", "form_a",
+                "gf_h", "ga_h", "gf_a", "ga_a", "n_h", "n_a", "rest_h", "rest_a",
+-               "h2h", "h2h_n", "importance"]
++               "h2h", "h2h_n", "importance", "xg_h", "xg_a"]
++HALF_LIFE_DAYS = 2920.0  # training-sample recency weighting
+ MAX_GOALS = 10
+ DC_RHO = -0.05          # Dixon-Coles low-score correlation
+ 
+ 
+-def recency_weights(dates: pd.Series, half_life_days: float = 1460.0) -> np.ndarray:
++def recency_weights(dates: pd.Series, half_life_days: float = HALF_LIFE_DAYS) -> np.ndarray:
+     age = (dates.max() - dates).dt.days.to_numpy(dtype=float)
+     return 0.5 ** (age / half_life_days)
+ 
+@@ -44,23 +44,22 @@ def matrix_to_probs(m: np.ndarray) -> np.ndarray:
+ 
+ 
+ def _poisson_X(t: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+-    lg = lambda s: np.log(np.clip(s, 0.15, None) / AVG_GOALS)
+     d = t["elo_diff"].to_numpy() / 400.0
+     home = 1.0 - t["neutral"].to_numpy()
+-    xh = np.column_stack([lg(t["gf_h"]), lg(t["ga_a"]), d, home])
+-    xa = np.column_stack([lg(t["gf_a"]), lg(t["ga_h"]), -d, home])
++    xh = np.column_stack([np.log(t["xg_h"]), d, home])
++    xa = np.column_stack([np.log(t["xg_a"]), -d, home])
+     return xh, xa
+ 
+ 
+ class RatingsModel:
+     def __init__(self) -> None:
+-        self.h = PoissonRegressor(alpha=1e-4, max_iter=500)
+-        self.a = PoissonRegressor(alpha=1e-4, max_iter=500)
++        self.h = PoissonRegressor(alpha=1e-4, max_iter=1000)
++        self.a = PoissonRegressor(alpha=1e-4, max_iter=1000)
+ 
+     def fit(self, t: pd.DataFrame, w: np.ndarray | None = None) -> "RatingsModel":
+         xh, xa = _poisson_X(t)
+-        self.h.fit(xh, t["hs"], sample_weight=w)
+-        self.a.fit(xa, t["as_"], sample_weight=w)
++        self.h.fit(xh, t["hs"].clip(upper=8), sample_weight=w)
++        self.a.fit(xa, t["as_"].clip(upper=8), sample_weight=w)
+         return self
+ 
+     def rates(self, t: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+@@ -76,8 +75,8 @@ class RatingsModel:
+ class MLModel:
+     def __init__(self) -> None:
+         self.clf = HistGradientBoostingClassifier(
+-            max_depth=4, learning_rate=0.05, max_iter=250, l2_regularization=2.0,
+-            min_samples_leaf=40, random_state=0)
++            max_depth=2, learning_rate=0.03, max_iter=250, l2_regularization=2.0,
++            min_samples_leaf=200, early_stopping=False, random_state=0)
+ 
+     def fit(self, t: pd.DataFrame, w: np.ndarray | None = None) -> "MLModel":
+         self.clf.fit(t[ML_FEATURES], t["y"], sample_weight=w)
+@@ -109,6 +108,15 @@ def tune_weight(p_ratings: np.ndarray, p_ml: np.ndarray, y: np.ndarray) -> float
+     return float(grid[int(np.argmin([log_loss(blend(p_ratings, p_ml, w), y) for w in grid]))])
+ 
+ 
++def calibration(p: np.ndarray, y: np.ndarray, bins: int = 10) -> list[dict]:
++    """Compare stated probabilities (all three outcomes) with how often they happened."""
++    prob, hit = p.ravel(), np.eye(3)[y].ravel()
++    idx = np.minimum((prob * bins).astype(int), bins - 1)
++    return [{"low": i / bins, "high": (i + 1) / bins, "predicted": float(prob[idx == i].mean()),
++             "observed": float(hit[idx == i].mean()), "n": int((idx == i).sum())}
++            for i in range(bins) if (idx == i).any()]
++
++
+ def baselines(train: pd.DataFrame, test: pd.DataFrame) -> dict:
+     prior = np.bincount(train["y"], minlength=3) / len(train)
+     out = {"class_prior": metrics(np.tile(prior, (len(test), 1)), test["y"].to_numpy())}
+diff --git a/predictor/service.py b/predictor/service.py
+index d2b6f45..8fed186 100644
+--- a/predictor/service.py
++++ b/predictor/service.py
+@@ -12,17 +12,19 @@ import pandas as pd
+ from . import injuries as inj
+ from .data import ROOT, load_matches
+ from .features import build_table
+-from .models import (MLModel, RatingsModel, baselines, blend, metrics, recency_weights,
+-                     score_matrix, matrix_to_probs, tune_weight)
++from .models import (MLModel, RatingsModel, baselines, blend, calibration, metrics,
++                     recency_weights, score_matrix, matrix_to_probs, tune_weight)
+ 
+ MODEL_PATH = ROOT / "model" / "predictor.joblib"
+ MIN_GAMES = 5
++TRAIN_FROM = "2000-01-01"   # older matches still warm up the ratings, but don't train the models
+ 
+ 
+ def train(test_days: int = 365, verbose: bool = True) -> dict:
+     matches, is_demo = load_matches()
+     table, engine = build_table(matches)
+-    usable = table[(table.n_h >= MIN_GAMES) & (table.n_a >= MIN_GAMES)].reset_index(drop=True)
++    usable = table[(table.n_h >= MIN_GAMES) & (table.n_a >= MIN_GAMES)
++                   & (table.date >= TRAIN_FROM)].reset_index(drop=True)
+     last = usable["date"].max()
+     cutoff = last - pd.Timedelta(days=test_days)
+     train_all = usable[usable["date"] < cutoff].reset_index(drop=True)
+@@ -53,6 +55,7 @@ def train(test_days: int = 365, verbose: bool = True) -> dict:
+         "ml": metrics(pm, y),
+         "ensemble": metrics(blend(pr, pm, w_ml), y),
+         "baselines": baselines(train_all, test),
++        "calibration": calibration(blend(pr, pm, w_ml), y),
+     }
+ 
+     # 3) final production models use every usable match
+diff --git a/site_src/engine.js b/site_src/engine.js
+index 5c743cd..e67b8ce 100644
+--- a/site_src/engine.js
++++ b/site_src/engine.js
+@@ -8,7 +8,7 @@
+     const teams = M.teams;
+     const byName = new Map(teams.map((t, i) => [t.n, i]));
+     const byLower = new Map(teams.map((t, i) => [t.n.toLowerCase(), i]));
+-    const lg = (v) => Math.log(Math.max(v, C.rate_clip[0]) / C.avg_goals);
++    const clipLog = (v) => Math.min(Math.max(v, C.ad_log_clip[0]), C.ad_log_clip[1]);
+     const clip = (v) => Math.min(Math.max(v, C.rate_clip[0]), C.rate_clip[1]);
+     const pct = (v) => Math.round(v * 1000) / 10;
+ 
+@@ -118,9 +118,14 @@
+       const [h2h, h2hN] = h2hFeature(hi, ai);
+       const restH = restDays(H.last, date), restA = restDays(A.last, date);
+ 
++      // opponent-adjusted expected goals, shifted by injuries
++      const shift = Math.exp(C.xg_per_elo * (ap.pen - hp.pen));
++      const xgH = Math.exp(clipLog(C.ad_base + H.att - A.dfn + (neutral ? 0 : C.ad_home))) * shift;
++      const xgA = Math.exp(clipLog(C.ad_base + A.att - H.dfn)) / shift;
++
+       // ratings model (Poisson)
+       const d = eloDiff / 400, home = neutral ? 0 : 1;
+-      const xh = [lg(H.gf), lg(A.ga), d, home], xa = [lg(A.gf), lg(H.ga), -d, home];
++      const xh = [Math.log(xgH), d, home], xa = [Math.log(xgA), -d, home];
+       const lin = (m, x) => m.b + m.w.reduce((s, w, k) => s + w * x[k], 0);
+       const lh = clip(Math.exp(lin(M.poisson.home, xh))), la = clip(Math.exp(lin(M.poisson.away, xa)));
+       const mat = scoreMatrix(lh, la);
+@@ -129,7 +134,7 @@
+       // ML model
+       const feat = { elo_h: eloH, elo_a: eloA, elo_diff: eloDiff, neutral: neutral ? 1 : 0, form_h: H.form, form_a: A.form,
+         gf_h: H.gf, ga_h: H.ga, gf_a: A.gf, ga_a: A.ga, n_h: H.games, n_a: A.games, rest_h: restH, rest_a: restA,
+-        h2h, h2h_n: h2hN, importance: C.default_importance };
++        h2h, h2h_n: h2hN, importance: C.default_importance, xg_h: xgH, xg_a: xgA };
+       const pm = mlProbs(M.ml.features.map((f) => feat[f]));
+ 
+       const w = M.w_ml;
+@@ -169,6 +174,7 @@
+         teams: teams.map((t) => ({ name: t.n, elo: Math.round(t.elo), games: t.games, last_played: t.last }))
+           .sort((a, b) => b.elo - a.elo),
+         data_is_demo: M.is_demo, data_through: M.data_through, static_edition: true,
++        report: M.report,
+       };
+     }
+ 
+diff --git a/static/index.html b/static/index.html
+index 8419a82..13f87f3 100644
+--- a/static/index.html
++++ b/static/index.html
+@@ -7,6 +7,7 @@
+ <meta name="description" content="Football match predictions from Elo ratings, Poisson goal models and machine learning, adjusted for injuries.">
+ <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%BD%3C/text%3E%3C/svg%3E">
+ <style>
++  summary{cursor:pointer}
+   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
+         --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#4ade80;--bad:#f87171}
+   @media (prefers-color-scheme: light){
+@@ -91,6 +92,12 @@
+       <p class="mut" id="wml"></p>
+     </div>
+   </div>
++  <details class="card" id="acc" hidden>
++    <summary>How accurate is this?</summary>
++    <p class="mut" id="acc-sum"></p>
++    <table id="acc-cal"></table>
++    <p class="mut">In a well-calibrated model the last two columns are close. Rows with few matches are noisier. Injury adjustments are not covered by this test.</p>
++  </details>
+   <p class="mut">Predictions are probabilities from historical patterns, not certainties. Football has a lot of randomness.</p>
+   <footer>
+     <b>© 2026 ACPS HUB. All rights reserved.</b><br>
+@@ -121,8 +128,20 @@ apiTeams().then(d => {
+   $('teams').innerHTML = d.teams.map(t => `<option value="${esc(t.name)}">${t.elo}</option>`).join('');
+   $('demo').hidden = !d.data_is_demo;
+   $('sub').textContent += ` Data through ${d.data_through}.` + (d.static_edition ? ' Updated daily.' : '');
++  (d.report ? Promise.resolve(d.report) : fetch('/api/model').then(r => r.json())).then(showAccuracy).catch(() => {});
+ }).catch(e => { $('err').textContent = 'Could not load model data: ' + e.message; });
+ 
++function showAccuracy(r) {
++  const e = r.ensemble, base = r.baselines.class_prior;
++  $('acc-sum').textContent = `Tested on ${e.n.toLocaleString()} matches from the last ${r.test_window_days} days that the tested models were not trained on. ` +
++    `The most likely result was right ${(e.accuracy * 100).toFixed(1)}% of the time (using only overall result frequencies: ${(base.accuracy * 100).toFixed(1)}%). ` +
++    `Log loss ${e.log_loss.toFixed(3)} (frequencies only: ${base.log_loss.toFixed(3)}; lower is better).`;
++  const pc = v => (v * 100).toFixed(0) + '%';
++  $('acc-cal').innerHTML = '<tr><th>When we said</th><th>Cases</th><th>Average forecast</th><th>It happened</th></tr>' +
++    (r.calibration || []).map(b => `<tr><td>${pc(b.low)}–${pc(b.high)}</td><td>${b.n}</td><td>${pc(b.predicted)}</td><td>${pc(b.observed)}</td></tr>`).join('');
++  $('acc').hidden = false;
++}
++
+ function addInj(side) {
+   const div = document.createElement('div');
+   div.className = 'inj';
+diff --git a/tests/test_predictor.py b/tests/test_predictor.py
+index 712582a..ae0eeab 100644
+--- a/tests/test_predictor.py
++++ b/tests/test_predictor.py
+@@ -9,7 +9,7 @@ import numpy as np
+ import pandas as pd
+ 
+ from predictor.data import generate_demo
+-from predictor.features import build_table
++from predictor.features import RatingEngine, build_table
+ from predictor.models import matrix_to_probs, score_matrix
+ from predictor import injuries as inj
+ 
+@@ -36,6 +36,21 @@ class TestCore(unittest.TestCase):
+         # ...but it should change later rows
+         self.assertFalse(base.loc[i + 100, cols].equals(alt.loc[i + 100, cols]))
+ 
++    def test_attack_defence_rewards_goals(self):
++        eng = RatingEngine()
++        before = eng.expected_goals("A", "B", True)[0]
++        eng.update("A", "B", 4, 0, "2020-01-01", True, "Friendly")
++        after_a, after_b = eng.expected_goals("A", "B", True)
++        self.assertGreater(after_a, before)
++        self.assertLess(after_b, before)
++
++    def test_injury_lowers_own_expected_goals(self):
++        eng = RatingEngine()
++        clean = eng.features("A", "B", "2020-01-01", True, "")
++        hurt = eng.features("A", "B", "2020-01-01", True, "", home_penalty=60)
++        self.assertLess(hurt["xg_h"], clean["xg_h"])
++        self.assertGreater(hurt["xg_a"], clean["xg_a"])
++
+     def test_injury_penalty_monotonic_and_capped(self):
+         small = inj.penalty([{"importance": 0.2, "status": "out"}])[0]
+         big = inj.penalty([{"importance": 1.0, "status": "out"}])[0]
