@@ -9,11 +9,26 @@ Predicts home / draw / away probabilities, expected goals and likely scorelines 
 | **Blend** | Weight between the two is tuned on a time-ordered validation slice. |
 | **Injuries** | Each absence has an importance (0-1) and a status (out / doubtful / minor). The total becomes an Elo penalty applied to **both** models. |
 
+## Daily matches
+The home page lists today's and the coming week's fixtures with the predicted outcome,
+each team's last five results and their recent meetings. Dates and times show in the
+viewer's time zone.
+
+- `python fetch_fixtures.py` downloads fixtures into `data/fixtures.csv`.
+- Club fixtures come from football-data.co.uk `fixtures.csv`, which covers its main
+  European leagues and is updated on Fridays and Tuesdays. It may not list every
+  match in the week, and the "extra" leagues are not in it.
+- Internationals appear only when the international results file lists them without a score.
+- Add other matches to `fixtures_manual.csv` (date `YYYY-MM-DD`, kick-off `HH:MM` in UTC,
+  optional). Team names must match the results data exactly.
+- A team with fewer than five past matches gets no prediction.
+
 ## Quick start
 
 ```bash
 pip install -r requirements.txt
 python fetch_data.py      # downloads real results into data/matches.csv
+python fetch_fixtures.py  # downloads upcoming fixtures
 python train.py           # trains, prints a hold-out evaluation, saves model/
 python app.py             # open http://localhost:5000
 python -m unittest discover -s tests

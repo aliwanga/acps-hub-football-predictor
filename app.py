@@ -4,6 +4,7 @@
 
 Endpoints
     GET  /api/teams                  teams with Elo (active in the last ~18 months)
+    GET  /api/fixtures               upcoming matches (next 7 days) with predictions
     GET  /api/rankings?top=50        Elo leaderboard
     POST /api/predict                {home, away, neutral?, tournament?, date?, injuries?: {home:[...], away:[...]}}
     GET  /api/injuries               all stored injury lists
@@ -23,6 +24,8 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_from_directory
 
 from predictor import injuries as inj
+from predictor.data import load_matches
+from predictor.fixtures import daily_payload
 from predictor.service import MODEL_PATH, Predictor
 
 app = Flask(__name__, static_folder="static")
@@ -59,6 +62,11 @@ def teams():
     p = get_predictor()
     return jsonify({"teams": p.teams(), "data_is_demo": p.report["is_demo"],
                     "data_through": p.report["data_through"]})
+
+
+@app.get("/api/fixtures")
+def fixtures():
+    return jsonify(daily_payload(get_predictor(), load_matches()[0]))
 
 
 @app.get("/healthz")

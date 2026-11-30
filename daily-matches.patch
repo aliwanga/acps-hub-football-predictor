@@ -1,0 +1,632 @@
+diff --git a/.github/workflows/pages.yml b/.github/workflows/pages.yml
+index 1172768..3f242fa 100644
+--- a/.github/workflows/pages.yml
++++ b/.github/workflows/pages.yml
+@@ -5,6 +5,7 @@ on:
+     branches: [main]
+   schedule:
+     - cron: "0 3 * * *"        # refresh data and ratings every day at 03:00 UTC
++    - cron: "0 18 * * 2,5"     # again Tue/Fri evening, after the club fixtures feed updates
+   workflow_dispatch:            # "Run workflow" button in the Actions tab
+ 
+ permissions:
+@@ -31,6 +32,10 @@ jobs:
+       - run: pip install -r requirements.txt
+       - name: Download real match data
+         run: python fetch_data.py
++      - name: Download upcoming fixtures
++        run: python fetch_fixtures.py
++      - name: Run tests
++        run: python -m unittest tests.test_fixtures
+       - name: Train models
+         run: python train.py
+       - name: Export static site (refuses demo data)
+diff --git a/README.md b/README.md
+index 574c435..3076970 100644
+--- a/README.md
++++ b/README.md
+@@ -9,11 +9,26 @@ Predicts home / draw / away probabilities, expected goals and likely scorelines
+ | **Blend** | Weight between the two is tuned on a time-ordered validation slice. |
+ | **Injuries** | Each absence has an importance (0-1) and a status (out / doubtful / minor). The total becomes an Elo penalty applied to **both** models. |
+ 
++## Daily matches
++The home page lists today's and the coming week's fixtures with the predicted outcome,
++each team's last five results and their recent meetings. Dates and times show in the
++viewer's time zone.
++
++- `python fetch_fixtures.py` downloads fixtures into `data/fixtures.csv`.
++- Club fixtures come from football-data.co.uk `fixtures.csv`, which covers its main
++  European leagues and is updated on Fridays and Tuesdays. It may not list every
++  match in the week, and the "extra" leagues are not in it.
++- Internationals appear only when the international results file lists them without a score.
++- Add other matches to `fixtures_manual.csv` (date `YYYY-MM-DD`, kick-off `HH:MM` in UTC,
++  optional). Team names must match the results data exactly.
++- A team with fewer than five past matches gets no prediction.
++
+ ## Quick start
+ 
+ ```bash
+ pip install -r requirements.txt
+ python fetch_data.py      # downloads real results into data/matches.csv
++python fetch_fixtures.py  # downloads upcoming fixtures
+ python train.py           # trains, prints a hold-out evaluation, saves model/
+ python app.py             # open http://localhost:5000
+ python -m unittest discover -s tests
+diff --git a/app.py b/app.py
+index 068d218..3efd42e 100644
+--- a/app.py
++++ b/app.py
+@@ -4,6 +4,7 @@
+ 
+ Endpoints
+     GET  /api/teams                  teams with Elo (active in the last ~18 months)
++    GET  /api/fixtures               upcoming matches (next 7 days) with predictions
+     GET  /api/rankings?top=50        Elo leaderboard
+     POST /api/predict                {home, away, neutral?, tournament?, date?, injuries?: {home:[...], away:[...]}}
+     GET  /api/injuries               all stored injury lists
+@@ -23,6 +24,8 @@ from pathlib import Path
+ from flask import Flask, jsonify, request, send_from_directory
+ 
+ from predictor import injuries as inj
++from predictor.data import load_matches
++from predictor.fixtures import daily_payload
+ from predictor.service import MODEL_PATH, Predictor
+ 
+ app = Flask(__name__, static_folder="static")
+@@ -61,6 +64,11 @@ def teams():
+                     "data_through": p.report["data_through"]})
+ 
+ 
++@app.get("/api/fixtures")
++def fixtures():
++    return jsonify(daily_payload(get_predictor(), load_matches()[0]))
++
++
+ @app.get("/healthz")
+ def healthz():
+     p = get_predictor()
+diff --git a/entrypoint.sh b/entrypoint.sh
+index 743a606..d124f7b 100644
+--- a/entrypoint.sh
++++ b/entrypoint.sh
+@@ -7,5 +7,6 @@ if [ ! -f model/predictor.joblib ]; then
+     python fetch_data.py || echo "Download failed; training on DEMO data (fictional teams)."
+   fi
+   python train.py
++  python fetch_fixtures.py || echo "Fixture download failed; continuing without fixtures."
+ fi
+ exec gunicorn --bind 0.0.0.0:5000 --workers "${WEB_WORKERS:-2}" --timeout 60 app:app
+diff --git a/export_static.py b/export_static.py
+index 0e71bf3..79b3e71 100644
+--- a/export_static.py
++++ b/export_static.py
+@@ -18,6 +18,8 @@ import numpy as np
+ import pandas as pd
+ 
+ from predictor import injuries as inj
++from predictor.data import load_matches
++from predictor.fixtures import daily_payload
+ from predictor.features import (AD_BASE, AD_HOME, AD_LOG_CLIP, HOME_ADV, XG_PER_ELO,
+                                 tournament_k)
+ from predictor.models import DC_RHO, MAX_GOALS, ML_FEATURES
+@@ -168,6 +170,11 @@ def main() -> None:
+     shutil.copy(ROOT / "site_src" / "engine.js", SITE / "engine.js")
+     shutil.copy(ROOT / "static" / "index.html", SITE / "index.html")
+     (SITE / ".nojekyll").write_text("")
++    matches, _ = load_matches()
++    daily = daily_payload(p, matches, use_stored_injuries=False)
++    (SITE / "fixtures.json").write_text(json.dumps(daily, separators=(",", ":")))
++    print(f"Wrote site/fixtures.json ({len(daily['fixtures'])} upcoming fixtures, "
++          f"{sum(1 for x in daily['fixtures'] if x['prediction'])} with predictions)")
+ 
+     BUILD.mkdir(exist_ok=True)
+     date = str((p.last_date + pd.Timedelta(days=3)).date())
+diff --git a/fetch_data.py b/fetch_data.py
+index 1b11152..f89eccd 100644
+--- a/fetch_data.py
++++ b/fetch_data.py
+@@ -32,7 +32,11 @@ EXTRA_LEAGUES = ["ARG", "AUT", "BRA", "CHN", "DNK", "FIN", "IRL", "JPN", "MEX",
+ def get(url: str) -> pd.DataFrame | None:
+     try:
+         raw = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
+-        return pd.read_csv(io.StringIO(raw.decode("latin-1")), on_bad_lines="skip")
++        try:
++            text = raw.decode("utf-8-sig")       # keeps accented names such as Curaçao intact
++        except UnicodeDecodeError:
++            text = raw.decode("latin-1")         # some older league files
++        return pd.read_csv(io.StringIO(text), on_bad_lines="skip")
+     except Exception as exc:  # network errors, 404 for seasons not yet started, etc.
+         print(f"  skipped {url} ({exc.__class__.__name__}: {exc})")
+         return None
+diff --git a/fetch_fixtures.py b/fetch_fixtures.py
+new file mode 100644
+index 0000000..90aa608
+--- /dev/null
++++ b/fetch_fixtures.py
+@@ -0,0 +1,56 @@
++"""Download upcoming fixtures into data/fixtures.csv.
++
++Sources:
++  * Club leagues   - https://www.football-data.co.uk/fixtures.csv
++                     (main European leagues; the site updates it Fridays and Tuesdays)
++  * Internationals - matches listed without a score in martj42/international_results
++                     (only when that file contains them)
++
++Add any other match to fixtures_manual.csv. A source that fails keeps its
++previously downloaded fixtures, and this script never blocks a deployment.
++"""
++import json
++from datetime import datetime, timezone
++
++import pandas as pd
++
++from fetch_data import INTL_URL, get
++from predictor.data import DATA_DIR
++from predictor.fixtures import (FIXTURE_COLUMNS, FIXTURES_CSV, STATUS_JSON, parse_club_feed,
++                                parse_international)
++
++CLUB_URL = "https://www.football-data.co.uk/fixtures.csv"
++SOURCES = {"clubs": (CLUB_URL, parse_club_feed), "international": (INTL_URL, parse_international)}
++
++
++def main() -> None:
++    old = (pd.read_csv(FIXTURES_CSV, keep_default_na=False) if FIXTURES_CSV.exists()
++           else pd.DataFrame(columns=FIXTURE_COLUMNS))
++    frames, status = [], {}
++    for name, (url, parse) in SOURCES.items():
++        raw = get(url)
++        try:
++            if raw is None:
++                raise ValueError("download failed")
++            found = parse(raw)
++            status[name] = {"ok": True, "count": len(found)}
++        except (ValueError, KeyError) as exc:
++            print(f"WARNING: {name} fixtures unavailable: {exc}")
++            is_club = old["tournament"].astype(str).str.startswith("League ")
++            found = old[is_club if name == "clubs" else ~is_club]
++            status[name] = {"ok": False, "count": len(found)}
++        print(f"{name}: {len(found)} fixtures")
++        frames.append(found)
++
++    DATA_DIR.mkdir(exist_ok=True)
++    filled = [f for f in frames if len(f)]
++    df = pd.concat(filled, ignore_index=True) if filled else pd.DataFrame(columns=FIXTURE_COLUMNS)
++    tmp = FIXTURES_CSV.with_suffix(".tmp")
++    df.to_csv(tmp, index=False)
++    tmp.replace(FIXTURES_CSV)
++    STATUS_JSON.write_text(json.dumps(
++        {"fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "sources": status}))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/fixtures_manual.csv b/fixtures_manual.csv
+new file mode 100644
+index 0000000..1052c85
+--- /dev/null
++++ b/fixtures_manual.csv
+@@ -0,0 +1 @@
++date,kickoff_utc,home_team,away_team,tournament,neutral
+diff --git a/predictor/fixtures.py b/predictor/fixtures.py
+new file mode 100644
+index 0000000..7c1c9b2
+--- /dev/null
++++ b/predictor/fixtures.py
+@@ -0,0 +1,195 @@
++"""Upcoming fixtures: parse the feeds, then predict each match and attach the
++recent results of both teams.
++
++Canonical fixture columns:
++    date, kickoff_utc, home_team, away_team, tournament, neutral
++`date` is the match day at the source (UK date for club feeds). `kickoff_utc`
++is empty when the kick-off time is unknown.
++"""
++from __future__ import annotations
++
++import json
++from datetime import datetime, timedelta, timezone
++from zoneinfo import ZoneInfo
++
++import pandas as pd
++
++from .data import DATA_DIR, ROOT
++
++FIXTURES_CSV = DATA_DIR / "fixtures.csv"
++STATUS_JSON = DATA_DIR / "fixtures_status.json"
++MANUAL_CSV = ROOT / "fixtures_manual.csv"     # matches you add yourself
++FIXTURE_COLUMNS = ["date", "kickoff_utc", "home_team", "away_team", "tournament", "neutral"]
++DAYS_AHEAD = 7
++RECENT_GAMES = 5
++
++LEAGUE_NAMES = {
++    "E0": "England: Premier League", "E1": "England: Championship", "E2": "England: League One",
++    "E3": "England: League Two", "EC": "England: National League", "SC0": "Scotland: Premiership",
++    "SC1": "Scotland: Championship", "D1": "Germany: Bundesliga", "D2": "Germany: 2. Bundesliga",
++    "I1": "Italy: Serie A", "I2": "Italy: Serie B", "SP1": "Spain: La Liga",
++    "SP2": "Spain: Segunda División", "F1": "France: Ligue 1", "F2": "France: Ligue 2",
++    "N1": "Netherlands: Eredivisie", "B1": "Belgium: Pro League", "P1": "Portugal: Primeira Liga",
++    "T1": "Turkey: Süper Lig", "G1": "Greece: Super League", "ARG": "Argentina", "AUT": "Austria",
++    "BRA": "Brazil", "CHN": "China", "DNK": "Denmark", "FIN": "Finland", "IRL": "Ireland",
++    "JPN": "Japan", "MEX": "Mexico", "NOR": "Norway", "POL": "Poland", "ROU": "Romania",
++    "RUS": "Russia", "SWE": "Sweden", "SWZ": "Switzerland", "USA": "USA",
++}
++
++
++def competition_name(tournament: str) -> str:
++    code = tournament.removeprefix("League ")
++    return LEAGUE_NAMES.get(code, tournament) if tournament.startswith("League ") else tournament
++
++
++def _frame(rows: list[dict]) -> pd.DataFrame:
++    return pd.DataFrame(rows, columns=FIXTURE_COLUMNS)
++
++
++def _text(value) -> str:
++    return "" if pd.isna(value) else str(value).strip()
++
++
++def _kickoff(day: pd.Timestamp, time_text: str, zone: str) -> str:
++    try:
++        t = datetime.strptime(time_text, "%H:%M")
++    except ValueError:
++        return ""
++    local = datetime(day.year, day.month, day.day, t.hour, t.minute, tzinfo=ZoneInfo(zone))
++    return local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
++
++
++def parse_club_feed(df: pd.DataFrame) -> pd.DataFrame:
++    """football-data.co.uk fixtures.csv (dd/mm/yyyy, UK kick-off times)."""
++    df = df.rename(columns=lambda c: str(c).replace("ï»¿", "").lstrip("﻿").strip())
++    missing = {"Div", "Date", "HomeTeam", "AwayTeam"} - set(df.columns)
++    if missing:
++        raise ValueError(f"fixtures feed is missing columns: {', '.join(sorted(missing))}")
++    rows = []
++    for r in df.to_dict("records"):
++        day = pd.to_datetime(r["Date"], dayfirst=True, errors="coerce")
++        div, home, away = _text(r["Div"]), _text(r["HomeTeam"]), _text(r["AwayTeam"])
++        if pd.isna(day) or not (div and home and away):
++            continue
++        rows.append({"date": str(day.date()),
++                     "kickoff_utc": _kickoff(day, _text(r.get("Time", "")), "Europe/London"),
++                     "home_team": home, "away_team": away,
++                     "tournament": f"League {div}", "neutral": False})
++    return _frame(rows)
++
++
++def parse_international(df: pd.DataFrame) -> pd.DataFrame:
++    """Rows of the international results file that have a date but no score yet."""
++    pending = df[df["home_score"].isna() & df["away_score"].isna()]
++    rows = [{"date": str(r["date"])[:10], "kickoff_utc": "", "home_team": r["home_team"],
++             "away_team": r["away_team"], "tournament": r["tournament"],
++             "neutral": str(r["neutral"]).upper() == "TRUE"}
++            for r in pending.to_dict("records")]
++    return _frame(rows)
++
++
++def parse_manual(df: pd.DataFrame) -> pd.DataFrame:
++    """fixtures_manual.csv: date (YYYY-MM-DD), kickoff_utc (HH:MM, optional),
++    home_team, away_team, tournament, neutral."""
++    rows = []
++    for r in df.to_dict("records"):
++        day = pd.to_datetime(_text(r.get("date")), format="%Y-%m-%d", errors="coerce")
++        home, away = _text(r.get("home_team")), _text(r.get("away_team"))
++        if pd.isna(day) or not (home and away):
++            continue
++        rows.append({"date": str(day.date()),
++                     "kickoff_utc": _kickoff(day, _text(r.get("kickoff_utc")), "UTC"),
++                     "home_team": home, "away_team": away,
++                     "tournament": _text(r.get("tournament")),
++                     "neutral": _text(r.get("neutral")).upper() in ("TRUE", "1", "YES")})
++    return _frame(rows)
++
++
++def load_fixtures() -> pd.DataFrame:
++    """Downloaded fixtures plus any added by hand (hand-added ones win)."""
++    frames = []
++    if FIXTURES_CSV.exists():
++        frames.append(pd.read_csv(FIXTURES_CSV, keep_default_na=False))
++    if MANUAL_CSV.exists():
++        frames.append(parse_manual(pd.read_csv(MANUAL_CSV)))
++    frames = [f for f in frames if len(f)]
++    if not frames:
++        return _frame([])
++    df = pd.concat(frames, ignore_index=True)[FIXTURE_COLUMNS]
++    df["neutral"] = df["neutral"].astype(str).str.upper() == "TRUE"
++    return df.drop_duplicates(["date", "home_team", "away_team"], keep="last")
++
++
++def load_status() -> dict:
++    try:
++        return json.loads(STATUS_JSON.read_text())
++    except (OSError, json.JSONDecodeError):
++        return {"fetched_at": None, "sources": {}}
++
++
++def _result_row(m, team: str) -> dict:
++    at_home = m.home_team == team
++    gf, ga = (m.home_score, m.away_score) if at_home else (m.away_score, m.home_score)
++    return {"date": str(m.date.date()), "opponent": m.away_team if at_home else m.home_team,
++            "venue": "N" if m.neutral else "H" if at_home else "A",
++            "score": f"{int(gf)}-{int(ga)}", "result": "W" if gf > ga else "D" if gf == ga else "L",
++            "competition": competition_name(m.tournament)}
++
++
++def recent_results(matches: pd.DataFrame, team: str, before, n: int = RECENT_GAMES) -> list[dict]:
++    """The team's last `n` results before `before`, newest first."""
++    played = matches[((matches.home_team == team) | (matches.away_team == team))
++                     & (matches.date < pd.Timestamp(before))].tail(n)
++    return [_result_row(m, team) for m in played.itertuples(index=False)][::-1]
++
++
++def last_meetings(matches: pd.DataFrame, home: str, away: str, before, n: int = RECENT_GAMES) -> list[dict]:
++    """Recent meetings, scored from the current home team's side."""
++    pair = [home, away]
++    met = matches[matches.home_team.isin(pair) & matches.away_team.isin(pair)
++                  & (matches.date < pd.Timestamp(before))].tail(n)
++    return [_result_row(m, home) for m in met.itertuples(index=False)][::-1]
++
++
++def predict_fixtures(predictor, matches: pd.DataFrame, fixtures: pd.DataFrame, today=None,
++                     days: int = DAYS_AHEAD, use_stored_injuries: bool = True) -> list[dict]:
++    """Fixtures from yesterday (for viewers west of UTC) to `days` ahead, with predictions."""
++    from .service import MIN_GAMES
++
++    today = pd.Timestamp(today or datetime.now(timezone.utc).date())
++    first, last = today - timedelta(days=1), today + timedelta(days=days)
++    done = set(zip(matches.date, matches.home_team, matches.away_team))
++    out = []
++    for f in fixtures.sort_values(["date", "kickoff_utc", "tournament", "home_team"]).itertuples(index=False):
++        day = pd.Timestamp(f.date)
++        home, away = f.home_team, f.away_team
++        if not first <= day <= last or (day, home, away) in done or home == away:
++            continue
++        item = {"date": str(day.date()), "kickoff_utc": f.kickoff_utc or None, "home": home,
++                "away": away, "neutral": bool(f.neutral),
++                "competition": competition_name(f.tournament) or "Other", "prediction": None,
++                "recent": {"home": recent_results(matches, home, day),
++                           "away": recent_results(matches, away, day)},
++                "meetings": last_meetings(matches, home, away, day)}
++        # exact names only: guessing a "close" name could predict the wrong club
++        short = [t for t in (home, away)
++                 if not predictor.engine.known(t) or predictor.engine.teams[t].n < MIN_GAMES]
++        if short:
++            item["reason"] = "Not enough past results for " + " and ".join(short) + "."
++        else:
++            extra = {} if use_stored_injuries else {"home_injuries": [], "away_injuries": []}
++            p = predictor.predict(home, away, bool(f.neutral), f.tournament, str(day.date()), **extra)
++            item["prediction"] = {k: p[k] for k in ("probabilities", "pick", "expected_goals")}
++            item["prediction"]["likely_score"] = p["likely_scores"][0]
++        out.append(item)
++    return out
++
++
++def daily_payload(predictor, matches: pd.DataFrame, use_stored_injuries: bool = True) -> dict:
++    status = load_status()
++    return {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
++            "fetched_at": status["fetched_at"], "sources": status["sources"],
++            "data_through": predictor.report["data_through"],
++            "data_is_demo": predictor.report["is_demo"],
++            "fixtures": predict_fixtures(predictor, matches, load_fixtures(),
++                                         use_stored_injuries=use_stored_injuries)}
+diff --git a/refresh.py b/refresh.py
+index 2a61a63..4361306 100644
+--- a/refresh.py
++++ b/refresh.py
+@@ -28,6 +28,7 @@ def refresh(skip_fetch: bool, since: int, no_clubs: bool) -> bool:
+         if not run("fetch_data.py", *args):
+             print("Fetch failed or was rejected; keeping existing data and model.", flush=True)
+             return False
++        run("fetch_fixtures.py")
+     ok = run("train.py")
+     print("Retrain " + ("succeeded." if ok else "FAILED; old model still serving."), flush=True)
+     return ok
+diff --git a/static/index.html b/static/index.html
+index 13f87f3..2249c75 100644
+--- a/static/index.html
++++ b/static/index.html
+@@ -8,6 +8,15 @@
+ <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%BD%3C/text%3E%3C/svg%3E">
+ <style>
+   summary{cursor:pointer}
++  .chips button{width:auto;padding:6px 12px;border-radius:999px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500;font-size:.85rem}
++  .chips button[aria-pressed="true"]{background:var(--accent);color:#06210f;border-color:var(--accent);font-weight:700}
++  .league{margin:16px 0 2px;font-size:.8rem;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
++  .match{border-bottom:1px solid var(--line);padding:9px 0}
++  .match .teams{font-weight:600}
++  .match .bar{height:8px;margin:6px 0 4px}
++  .match h3{font-size:.85rem;margin:12px 0 2px}
++  .res{display:inline-block;width:1.5em;text-align:center;border-radius:4px;font-weight:700;color:#06210f}
++  .res.W{background:var(--home)} .res.D{background:var(--draw)} .res.L{background:var(--away)}
+   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
+         --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#4ade80;--bad:#f87171}
+   @media (prefers-color-scheme: light){
+@@ -51,6 +60,15 @@
+   <p class="sub" id="sub">Elo + Poisson ratings blended with a machine-learning model.</p>
+   <div id="demo" class="banner" hidden>Demo data: the teams are fictional. Run <code>python fetch_data.py</code> then <code>python train.py</code> for real teams.</div>
+ 
++  <section class="card" id="daily">
++    <h2 id="day-title">Today's matches</h2>
++    <div class="chips" id="days"></div>
++    <input id="search" type="search" placeholder="Search team or league" aria-label="Search matches" style="margin-top:10px">
++    <p class="mut" id="daily-note">Loading matches…</p>
++    <div id="matches"></div>
++  </section>
++
++  <h2 id="custom">Predict any match</h2>
+   <div class="card">
+     <div class="row">
+       <div><label for="home">Home team</label><input id="home" list="teams" autocomplete="off" placeholder="e.g. Brazil"></div>
+@@ -131,6 +149,98 @@ apiTeams().then(d => {
+   (d.report ? Promise.resolve(d.report) : fetch('/api/model').then(r => r.json())).then(showAccuracy).catch(() => {});
+ }).catch(e => { $('err').textContent = 'Could not load model data: ' + e.message; });
+ 
++// ---------------------------------------------------------------- daily matches
++const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
++// the viewer's own calendar day; matches without a kick-off time keep the source date
++const localDay = f => f.kickoff_utc ? iso(new Date(f.kickoff_utc)) : f.date;
++let daily = null, day = iso(new Date());
++
++async function loadDaily() {
++  try {
++    const res = await fetch(STATIC ? 'fixtures.json' : '/api/fixtures', {cache: 'no-cache'});
++    if (!res.ok) throw new Error(res.status);
++    daily = await res.json();
++    renderDays();
++  } catch (e) { $('daily-note').textContent = 'Daily matches could not be loaded. You can still predict any match below.'; }
++}
++
++function dayLabel(d) {
++  const today = new Date(), next = new Date();
++  next.setDate(next.getDate() + 1);
++  if (d === iso(today)) return 'Today';
++  if (d === iso(next)) return 'Tomorrow';
++  return new Date(d + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
++}
++
++function renderDays() {
++  const today = iso(new Date());
++  const days = [...new Set([today, ...daily.fixtures.map(localDay).filter(d => d >= today)])].sort();
++  $('days').innerHTML = days.map(d => `<button type="button" data-day="${d}" aria-pressed="${d === day}">${esc(dayLabel(d))}</button>`).join('');
++  renderMatches();
++}
++
++const results = (list, team) => `<h3>${esc(team)}</h3>` + (list.length ? '<table>' + list.map(r =>
++  `<tr><td><span class="res ${r.result}">${r.result}</span></td><td>${r.score}</td><td>${esc(r.opponent)} (${r.venue})</td><td class="mut">${r.date}</td></tr>`).join('') + '</table>'
++  : '<p class="mut">No past results.</p>');
++const formLine = list => list.map(r => `<span class="res ${r.result}">${r.result}</span>`).join(' ') || '–';
++
++function verdict(f) {
++  const p = f.prediction.probabilities, key = f.prediction.pick;
++  const label = {home_win: `${f.home} to win`, draw: 'Draw', away_win: `${f.away} to win`}[key];
++  // under 45% the favoured result is more likely NOT to happen, so say so
++  return p[key] < 45 ? `Too close to call (slight edge: ${label}, ${p[key]}%)` : `${label} (${p[key]}%)`;
++}
++
++function matchCard(f, i) {
++  const time = f.kickoff_utc ? new Date(f.kickoff_utc).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}) : 'Time not listed';
++  const started = f.kickoff_utc && new Date(f.kickoff_utc) < new Date() ? ' · kick-off time has passed' : '';
++  const q = f.prediction;
++  const bar = q ? ['home_win', 'draw', 'away_win'].map((k, n) =>
++    `<div style="width:${q.probabilities[k]}%;background:var(${['--home', '--draw', '--away'][n]})"></div>`).join('') : '';
++  return `<details class="match"><summary>
++      <span class="teams">${esc(f.home)} v ${esc(f.away)}</span>
++      <div class="mut">${esc(time)}${started}${f.neutral ? ' · neutral venue' : ''}</div>
++      ${q ? `<div class="bar">${bar}</div><div><b>${esc(verdict(f))}</b></div>
++      <div class="mut">Home ${q.probabilities.home_win}% · Draw ${q.probabilities.draw}% · Away ${q.probabilities.away_win}%</div>`
++      : `<div class="mut">No prediction. ${esc(f.reason || '')}</div>`}
++    </summary>
++    ${q ? `<p>Most likely score: <b>${q.likely_score.score}</b> (${q.likely_score.probability}% chance). Expected goals: ${q.expected_goals.home} – ${q.expected_goals.away}.</p>` : ''}
++    <p class="mut">Form, newest first: ${esc(f.home)} ${formLine(f.recent.home)} &nbsp; ${esc(f.away)} ${formLine(f.recent.away)}</p>
++    ${results(f.recent.home, f.home)}${results(f.recent.away, f.away)}
++    ${f.meetings.length ? results(f.meetings, `Last meetings, from ${f.home}'s side`) : ''}
++    ${q ? `<button type="button" class="ghost" style="margin-top:10px" data-match="${i}">Add injuries / full analysis</button>` : ''}
++  </details>`;
++}
++
++function renderMatches() {
++  const term = $('search').value.trim().toLowerCase();
++  const all = daily.fixtures.map((f, i) => [f, i]).filter(([f]) => localDay(f) === day);
++  const shown = all.filter(([f]) => `${f.home} ${f.away} ${f.competition}`.toLowerCase().includes(term))
++    .sort(([a], [b]) => a.competition.localeCompare(b.competition) || (a.kickoff_utc || '').localeCompare(b.kickoff_utc || ''));
++  $('day-title').textContent = day === iso(new Date()) ? "Today's matches" : `Matches: ${dayLabel(day)}`;
++  const notes = [shown.length ? `${shown.length} match${shown.length === 1 ? '' : 'es'}. Tap one to see past results.`
++    : all.length ? 'No matches fit your search.' : 'No matches listed for this day in our sources. That does not mean none are being played.'];
++  if (Object.values(daily.sources).some(s => !s.ok)) notes.push('A fixture source failed on the last update, so some matches may be missing.');
++  notes.push(`Updated ${new Date(daily.generated_at).toLocaleString()}. Results data through ${daily.data_through}.`);
++  $('daily-note').textContent = notes.join(' ');
++  let league = '';
++  $('matches').innerHTML = shown.map(([f, i]) => {
++    const head = f.competition !== league ? `<div class="league">${esc(league = f.competition)}</div>` : '';
++    return head + matchCard(f, i);
++  }).join('');
++}
++
++$('days').addEventListener('click', e => { if (e.target.dataset.day) { day = e.target.dataset.day; renderDays(); } });
++$('search').addEventListener('input', () => daily && renderMatches());
++$('matches').addEventListener('click', e => {
++  const f = daily.fixtures[e.target.dataset.match];
++  if (!f) return;
++  $('home').value = f.home; $('away').value = f.away; $('neutral').checked = f.neutral;
++  $('inj-home').innerHTML = ''; $('inj-away').innerHTML = '';
++  predict();
++});
++loadDaily();
++
+ function showAccuracy(r) {
+   const e = r.ensemble, base = r.baselines.class_prior;
+   $('acc-sum').textContent = `Tested on ${e.n.toLocaleString()} matches from the last ${r.test_window_days} days that the tested models were not trained on. ` +
+diff --git a/tests/test_fixtures.py b/tests/test_fixtures.py
+new file mode 100644
+index 0000000..de83253
+--- /dev/null
++++ b/tests/test_fixtures.py
+@@ -0,0 +1,69 @@
++"""Fixture parsing and daily predictions (no network or trained model needed)."""
++import sys
++import unittest
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++
++import pandas as pd
++
++from predictor import fixtures as fx
++from predictor.data import COLUMNS, normalise
++from predictor.features import build_table
++
++
++class StubPredictor:
++    def __init__(self, engine):
++        self.engine = engine
++
++    def predict(self, *args, **kwargs):
++        return {"probabilities": {"home_win": 50, "draw": 30, "away_win": 20}, "pick": "home_win",
++                "expected_goals": {"home": 1.5, "away": 1.0},
++                "likely_scores": [{"score": "1-0", "probability": 12}]}
++
++
++MATCHES = normalise(pd.DataFrame(
++    [(f"2026-10-{d:02d}", "A", "B", 2, 0, "League E0", False) for d in range(1, 7)]
++    + [("2026-10-09", "B", "A", 1, 1, "League E0", False)], columns=COLUMNS))
++
++
++class TestFixtures(unittest.TestCase):
++    def test_club_feed_converts_uk_time_to_utc(self):
++        raw = pd.DataFrame({"﻿Div": ["E0", "E0", None], "Date": ["30/11/2026", "01/08/2026", None],
++                            "Time": ["20:00", "20:00", None], "HomeTeam": ["A", "A", None],
++                            "AwayTeam": ["B", "B", None]})
++        out = fx.parse_club_feed(raw)
++        self.assertEqual(list(out.kickoff_utc), ["2026-11-30T20:00Z", "2026-08-01T19:00Z"])
++        self.assertEqual(list(out.date), ["2026-11-30", "2026-08-01"])
++
++    def test_club_feed_rejects_wrong_format(self):
++        with self.assertRaises(ValueError):
++            fx.parse_club_feed(pd.DataFrame({"<html>": []}))
++
++    def test_international_takes_only_unplayed(self):
++        raw = pd.DataFrame({"date": ["2026-11-30", "2026-11-29"], "home_team": ["A", "C"],
++                            "away_team": ["B", "D"], "home_score": [None, 1.0],
++                            "away_score": [None, 0.0], "tournament": ["Friendly"] * 2,
++                            "neutral": ["FALSE", "TRUE"]})
++        self.assertEqual(list(fx.parse_international(raw).home_team), ["A"])
++
++    def test_recent_results_newest_first_from_team_side(self):
++        rows = fx.recent_results(MATCHES, "B", "2026-11-30")
++        self.assertEqual(len(rows), 5)
++        self.assertEqual((rows[0]["result"], rows[0]["venue"], rows[1]["score"]), ("D", "H", "0-2"))
++
++    def test_predictions_window_and_unknown_teams(self):
++        _, engine = build_table(MATCHES)
++        listed = fx.parse_manual(pd.DataFrame({
++            "date": ["2026-11-30", "2026-11-30", "2026-12-20", "2026-10-09"],
++            "home_team": ["A", "A", "A", "B"], "away_team": ["B", "Nobody", "B", "A"]}))
++        out = fx.predict_fixtures(StubPredictor(engine), MATCHES, listed, today="2026-11-30")
++        self.assertEqual([x["away"] for x in out], ["B", "Nobody"])   # no far-off or old matches
++        by_away = {x["away"]: x for x in out}
++        self.assertEqual(by_away["B"]["prediction"]["pick"], "home_win")
++        self.assertIsNone(by_away["Nobody"]["prediction"])
++        self.assertIn("Nobody", by_away["Nobody"]["reason"])
++
++
++if __name__ == "__main__":
++    unittest.main()

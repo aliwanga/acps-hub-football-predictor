@@ -28,6 +28,7 @@ def refresh(skip_fetch: bool, since: int, no_clubs: bool) -> bool:
         if not run("fetch_data.py", *args):
             print("Fetch failed or was rejected; keeping existing data and model.", flush=True)
             return False
+        run("fetch_fixtures.py")
     ok = run("train.py")
     print("Retrain " + ("succeeded." if ok else "FAILED; old model still serving."), flush=True)
     return ok

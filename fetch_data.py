@@ -32,7 +32,11 @@ EXTRA_LEAGUES = ["ARG", "AUT", "BRA", "CHN", "DNK", "FIN", "IRL", "JPN", "MEX", 
 def get(url: str) -> pd.DataFrame | None:
     try:
         raw = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60).read()
-        return pd.read_csv(io.StringIO(raw.decode("latin-1")), on_bad_lines="skip")
+        try:
+            text = raw.decode("utf-8-sig")       # keeps accented names such as Curaçao intact
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")         # some older league files
+        return pd.read_csv(io.StringIO(text), on_bad_lines="skip")
     except Exception as exc:  # network errors, 404 for seasons not yet started, etc.
         print(f"  skipped {url} ({exc.__class__.__name__}: {exc})")
         return None

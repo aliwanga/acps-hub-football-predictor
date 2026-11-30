@@ -8,6 +8,15 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%BD%3C/text%3E%3C/svg%3E">
 <style>
   summary{cursor:pointer}
+  .chips button{width:auto;padding:6px 12px;border-radius:999px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500;font-size:.85rem}
+  .chips button[aria-pressed="true"]{background:var(--accent);color:#06210f;border-color:var(--accent);font-weight:700}
+  .league{margin:16px 0 2px;font-size:.8rem;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+  .match{border-bottom:1px solid var(--line);padding:9px 0}
+  .match .teams{font-weight:600}
+  .match .bar{height:8px;margin:6px 0 4px}
+  .match h3{font-size:.85rem;margin:12px 0 2px}
+  .res{display:inline-block;width:1.5em;text-align:center;border-radius:4px;font-weight:700;color:#06210f}
+  .res.W{background:var(--home)} .res.D{background:var(--draw)} .res.L{background:var(--away)}
   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
         --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#4ade80;--bad:#f87171}
   @media (prefers-color-scheme: light){
@@ -51,6 +60,15 @@
   <p class="sub" id="sub">Elo + Poisson ratings blended with a machine-learning model.</p>
   <div id="demo" class="banner" hidden>Demo data: the teams are fictional. Run <code>python fetch_data.py</code> then <code>python train.py</code> for real teams.</div>
 
+  <section class="card" id="daily">
+    <h2 id="day-title">Today's matches</h2>
+    <div class="chips" id="days"></div>
+    <input id="search" type="search" placeholder="Search team or league" aria-label="Search matches" style="margin-top:10px">
+    <p class="mut" id="daily-note">Loading matches…</p>
+    <div id="matches"></div>
+  </section>
+
+  <h2 id="custom">Predict any match</h2>
   <div class="card">
     <div class="row">
       <div><label for="home">Home team</label><input id="home" list="teams" autocomplete="off" placeholder="e.g. Brazil"></div>
@@ -130,6 +148,98 @@ apiTeams().then(d => {
   $('sub').textContent += ` Data through ${d.data_through}.` + (d.static_edition ? ' Updated daily.' : '');
   (d.report ? Promise.resolve(d.report) : fetch('/api/model').then(r => r.json())).then(showAccuracy).catch(() => {});
 }).catch(e => { $('err').textContent = 'Could not load model data: ' + e.message; });
+
+// ---------------------------------------------------------------- daily matches
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// the viewer's own calendar day; matches without a kick-off time keep the source date
+const localDay = f => f.kickoff_utc ? iso(new Date(f.kickoff_utc)) : f.date;
+let daily = null, day = iso(new Date());
+
+async function loadDaily() {
+  try {
+    const res = await fetch(STATIC ? 'fixtures.json' : '/api/fixtures', {cache: 'no-cache'});
+    if (!res.ok) throw new Error(res.status);
+    daily = await res.json();
+    renderDays();
+  } catch (e) { $('daily-note').textContent = 'Daily matches could not be loaded. You can still predict any match below.'; }
+}
+
+function dayLabel(d) {
+  const today = new Date(), next = new Date();
+  next.setDate(next.getDate() + 1);
+  if (d === iso(today)) return 'Today';
+  if (d === iso(next)) return 'Tomorrow';
+  return new Date(d + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
+}
+
+function renderDays() {
+  const today = iso(new Date());
+  const days = [...new Set([today, ...daily.fixtures.map(localDay).filter(d => d >= today)])].sort();
+  $('days').innerHTML = days.map(d => `<button type="button" data-day="${d}" aria-pressed="${d === day}">${esc(dayLabel(d))}</button>`).join('');
+  renderMatches();
+}
+
+const results = (list, team) => `<h3>${esc(team)}</h3>` + (list.length ? '<table>' + list.map(r =>
+  `<tr><td><span class="res ${r.result}">${r.result}</span></td><td>${r.score}</td><td>${esc(r.opponent)} (${r.venue})</td><td class="mut">${r.date}</td></tr>`).join('') + '</table>'
+  : '<p class="mut">No past results.</p>');
+const formLine = list => list.map(r => `<span class="res ${r.result}">${r.result}</span>`).join(' ') || '–';
+
+function verdict(f) {
+  const p = f.prediction.probabilities, key = f.prediction.pick;
+  const label = {home_win: `${f.home} to win`, draw: 'Draw', away_win: `${f.away} to win`}[key];
+  // under 45% the favoured result is more likely NOT to happen, so say so
+  return p[key] < 45 ? `Too close to call (slight edge: ${label}, ${p[key]}%)` : `${label} (${p[key]}%)`;
+}
+
+function matchCard(f, i) {
+  const time = f.kickoff_utc ? new Date(f.kickoff_utc).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}) : 'Time not listed';
+  const started = f.kickoff_utc && new Date(f.kickoff_utc) < new Date() ? ' · kick-off time has passed' : '';
+  const q = f.prediction;
+  const bar = q ? ['home_win', 'draw', 'away_win'].map((k, n) =>
+    `<div style="width:${q.probabilities[k]}%;background:var(${['--home', '--draw', '--away'][n]})"></div>`).join('') : '';
+  return `<details class="match"><summary>
+      <span class="teams">${esc(f.home)} v ${esc(f.away)}</span>
+      <div class="mut">${esc(time)}${started}${f.neutral ? ' · neutral venue' : ''}</div>
+      ${q ? `<div class="bar">${bar}</div><div><b>${esc(verdict(f))}</b></div>
+      <div class="mut">Home ${q.probabilities.home_win}% · Draw ${q.probabilities.draw}% · Away ${q.probabilities.away_win}%</div>`
+      : `<div class="mut">No prediction. ${esc(f.reason || '')}</div>`}
+    </summary>
+    ${q ? `<p>Most likely score: <b>${q.likely_score.score}</b> (${q.likely_score.probability}% chance). Expected goals: ${q.expected_goals.home} – ${q.expected_goals.away}.</p>` : ''}
+    <p class="mut">Form, newest first: ${esc(f.home)} ${formLine(f.recent.home)} &nbsp; ${esc(f.away)} ${formLine(f.recent.away)}</p>
+    ${results(f.recent.home, f.home)}${results(f.recent.away, f.away)}
+    ${f.meetings.length ? results(f.meetings, `Last meetings, from ${f.home}'s side`) : ''}
+    ${q ? `<button type="button" class="ghost" style="margin-top:10px" data-match="${i}">Add injuries / full analysis</button>` : ''}
+  </details>`;
+}
+
+function renderMatches() {
+  const term = $('search').value.trim().toLowerCase();
+  const all = daily.fixtures.map((f, i) => [f, i]).filter(([f]) => localDay(f) === day);
+  const shown = all.filter(([f]) => `${f.home} ${f.away} ${f.competition}`.toLowerCase().includes(term))
+    .sort(([a], [b]) => a.competition.localeCompare(b.competition) || (a.kickoff_utc || '').localeCompare(b.kickoff_utc || ''));
+  $('day-title').textContent = day === iso(new Date()) ? "Today's matches" : `Matches: ${dayLabel(day)}`;
+  const notes = [shown.length ? `${shown.length} match${shown.length === 1 ? '' : 'es'}. Tap one to see past results.`
+    : all.length ? 'No matches fit your search.' : 'No matches listed for this day in our sources. That does not mean none are being played.'];
+  if (Object.values(daily.sources).some(s => !s.ok)) notes.push('A fixture source failed on the last update, so some matches may be missing.');
+  notes.push(`Updated ${new Date(daily.generated_at).toLocaleString()}. Results data through ${daily.data_through}.`);
+  $('daily-note').textContent = notes.join(' ');
+  let league = '';
+  $('matches').innerHTML = shown.map(([f, i]) => {
+    const head = f.competition !== league ? `<div class="league">${esc(league = f.competition)}</div>` : '';
+    return head + matchCard(f, i);
+  }).join('');
+}
+
+$('days').addEventListener('click', e => { if (e.target.dataset.day) { day = e.target.dataset.day; renderDays(); } });
+$('search').addEventListener('input', () => daily && renderMatches());
+$('matches').addEventListener('click', e => {
+  const f = daily.fixtures[e.target.dataset.match];
+  if (!f) return;
+  $('home').value = f.home; $('away').value = f.away; $('neutral').checked = f.neutral;
+  $('inj-home').innerHTML = ''; $('inj-away').innerHTML = '';
+  predict();
+});
+loadDaily();
 
 function showAccuracy(r) {
   const e = r.ensemble, base = r.baselines.class_prior;
