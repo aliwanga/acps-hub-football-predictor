@@ -19,7 +19,7 @@ import pandas as pd
 
 from predictor import injuries as inj
 from predictor.data import load_matches
-from predictor.fixtures import FIXTURES_CSV, daily_payload
+from predictor.fixtures import daily_payload
 from predictor.features import (AD_BASE, AD_HOME, AD_LOG_CLIP, HOME_ADV, XG_PER_ELO,
                                 tournament_k)
 from predictor.models import DC_RHO, MAX_GOALS, ML_FEATURES
@@ -151,18 +151,6 @@ def make_cases(p: Predictor, model: dict, date: str) -> list[dict]:
     return cases
 
 
-def ensure_fixtures() -> None:
-    """Download fixtures if an earlier step hasn't, so the daily list never depends
-    on the workflow file having a separate download step. Never blocks the export."""
-    if FIXTURES_CSV.exists():
-        return
-    try:
-        import fetch_fixtures
-        fetch_fixtures.main()
-    except Exception as exc:  # fixtures are optional; the predictor must still deploy
-        print(f"WARNING: could not download fixtures: {exc}")
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--allow-demo", action="store_true", help="allow fictional demo data (testing only)")
@@ -181,8 +169,9 @@ def main() -> None:
     (SITE / "model.json").write_text(json.dumps(model, separators=(",", ":")))
     shutil.copy(ROOT / "site_src" / "engine.js", SITE / "engine.js")
     shutil.copy(ROOT / "static" / "index.html", SITE / "index.html")
+    shutil.copytree(ROOT / "static" / "assets", SITE / "assets")     # logo, favicons, social card
+    shutil.copy(ROOT / "static" / "assets" / "favicon.ico", SITE / "favicon.ico")
     (SITE / ".nojekyll").write_text("")
-    ensure_fixtures()
     matches, _ = load_matches()
     daily = daily_payload(p, matches, use_stored_injuries=False)
     (SITE / "fixtures.json").write_text(json.dumps(daily, separators=(",", ":")))

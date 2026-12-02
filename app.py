@@ -57,6 +57,17 @@ def index():
     return send_from_directory(Path(app.static_folder), "index.html")
 
 
+@app.get("/assets/<path:name>")
+def assets(name: str):
+    """Logo, favicon and social-card images (the static edition serves the same files from site/assets/)."""
+    return send_from_directory(Path(app.static_folder) / "assets", name, max_age=86400)
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return send_from_directory(Path(app.static_folder) / "assets", "favicon.ico", max_age=86400)
+
+
 @app.get("/api/teams")
 def teams():
     p = get_predictor()

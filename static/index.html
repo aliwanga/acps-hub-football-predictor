@@ -5,7 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ACPS-HUB FOOTBALL PREDICTOR</title>
 <meta name="description" content="Football match predictions from Elo ratings, Poisson goal models and machine learning, adjusted for injuries.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%BD%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="shortcut icon" href="assets/favicon.ico">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<meta name="theme-color" content="#060808">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ACPS HUB">
+<meta property="og:title" content="ACPS-HUB FOOTBALL PREDICTOR">
+<meta property="og:description" content="Building smart solutions for better communities. Football predictions from Elo, Poisson and machine learning.">
+<meta property="og:image" content="assets/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   summary{cursor:pointer}
   .chips button{width:auto;padding:6px 12px;border-radius:999px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500;font-size:.85rem}
@@ -18,14 +28,21 @@
   .res{display:inline-block;width:1.5em;text-align:center;border-radius:4px;font-weight:700;color:#06210f}
   .res.W{background:var(--home)} .res.D{background:var(--draw)} .res.L{background:var(--away)}
   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
-        --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#4ade80;--bad:#f87171}
+        --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#8fd81e;--brand-blue:#3b8cff;--bad:#f87171}
   @media (prefers-color-scheme: light){
     :root{--bg:#f4f7f4;--card:#fff;--line:#dbe5dd;--text:#13201a;--mut:#5b6e62;
-          --home:#16a34a;--draw:#737373;--away:#d97706;--accent:#16a34a;--bad:#dc2626}}
+          --home:#16a34a;--draw:#737373;--away:#d97706;--accent:#5f9f0a;--brand-blue:#1f6fe0;--bad:#dc2626}}
+  .site-head{display:flex;align-items:center;gap:14px;margin:4px 0 14px;padding-bottom:14px;border-bottom:2px solid transparent;
+        border-image:linear-gradient(90deg,var(--brand-blue),var(--accent)) 1}
+  .site-head img{width:76px;height:76px;border-radius:16px;flex:none;background:#060808;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+  .site-head h1{margin:0;line-height:1.15}
+  .site-head .tag{margin:3px 0 0;font-size:.8rem;color:var(--mut)}
+  .foot-logo{display:block;width:150px;height:150px;margin:0 auto 10px;border-radius:20px;background:#060808}
+  @media (max-width:480px){.site-head img{width:60px;height:60px;border-radius:13px}.site-head h1{font-size:1.15rem}}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
   main{max-width:720px;margin:0 auto;padding:16px}
-  .brand{font-size:.75rem;letter-spacing:.12em;color:var(--accent);font-weight:700;margin:6px 0 0}
+  .brand{font-size:.75rem;letter-spacing:.12em;color:var(--brand-blue);font-weight:700;margin:0 0 2px}
   footer{margin:22px 0 8px;padding-top:14px;border-top:1px solid var(--line);text-align:center;color:var(--mut);font-size:.82rem;line-height:1.6}
   footer b{color:var(--text)}
   h1{font-size:1.4rem;margin:2px 0 2px} h2{font-size:1rem;margin:0 0 10px}
@@ -55,8 +72,14 @@
 </head>
 <body>
 <main>
-  <div class="brand">ACPS HUB</div>
-  <h1>⚽ ACPS-HUB FOOTBALL PREDICTOR</h1>
+  <header class="site-head">
+    <a href="./" aria-label="ACPS Hub home"><img src="assets/icon-192.png" width="76" height="76" alt="ACPS Hub logo"></a>
+    <div>
+      <div class="brand">ACPS HUB</div>
+      <h1>⚽ FOOTBALL PREDICTOR</h1>
+      <p class="tag">Building smart solutions for better communities</p>
+    </div>
+  </header>
   <p class="sub" id="sub">Elo + Poisson ratings blended with a machine-learning model.</p>
   <div id="demo" class="banner" hidden>Demo data: the teams are fictional. Run <code>python fetch_data.py</code> then <code>python train.py</code> for real teams.</div>
 
@@ -118,6 +141,7 @@
   </details>
   <p class="mut">Predictions are probabilities from historical patterns, not certainties. Football has a lot of randomness.</p>
   <footer>
+    <img class="foot-logo" src="assets/logo-small.png" width="150" height="150" alt="ACPS Hub" loading="lazy">
     <b>© 2026 ACPS HUB. All rights reserved.</b><br>
     Developed by Allan.<br>
     Building smart solutions for better communities through technology and innovation

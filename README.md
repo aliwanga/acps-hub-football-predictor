@@ -38,6 +38,9 @@ Requires Python 3.10+. The dev server (`python app.py`) binds to 127.0.0.1; set 
 
 Without `data/matches.csv`, `train.py` uses a synthetic **demo** dataset with fictional teams so you can try the pipeline offline. The UI shows a banner when demo data is in use.
 
+## Branding
+The ACPS Hub logo, favicons and social-share card live in `static/assets/`. The Flask app serves them at `/assets/...` and `export_static.py` copies them into `site/assets/`. For link previews on social media, change the `og:image` URL in `static/index.html` to the full address of your site once it is live.
+
 ## Free hosting on GitHub Pages (static edition)
 
 The same predictor runs entirely in the browser, hosted free by GitHub Pages. `export_static.py` writes `site/` (`index.html`, `engine.js`, `model.json`): the ratings model, the exported gradient-boosted trees, the blend and the injury adjustment all run in JavaScript, and `tools/verify_static.js` checks them against the Python models.
