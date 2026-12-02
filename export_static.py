@@ -20,6 +20,7 @@ import pandas as pd
 from predictor import injuries as inj
 from predictor.data import load_matches
 from predictor.fixtures import FIXTURES_CSV, daily_payload
+from predictor import trackrecord
 from predictor.features import (AD_BASE, AD_HOME, AD_LOG_CLIP, HOME_ADV, XG_PER_ELO,
                                 tournament_k)
 from predictor.models import DC_RHO, MAX_GOALS, ML_FEATURES
@@ -186,6 +187,9 @@ def main() -> None:
     ensure_fixtures()
     matches, _ = load_matches()
     daily = daily_payload(p, matches, use_stored_injuries=False)
+    added = trackrecord.add_forecasts(daily["fixtures"])
+    daily["record"] = trackrecord.summary(trackrecord.load_log(), matches)
+    print(f"Track record: {added} new forecasts saved, {daily['record']['settled']} scored so far")
     (SITE / "fixtures.json").write_text(json.dumps(daily, separators=(",", ":")))
     print(f"Wrote site/fixtures.json ({len(daily['fixtures'])} upcoming fixtures, "
           f"{sum(1 for x in daily['fixtures'] if x['prediction'])} with predictions)")

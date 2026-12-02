@@ -91,6 +91,12 @@
     <div id="matches"></div>
   </section>
 
+  <details class="card" id="record" hidden>
+    <summary>Track record: how our forecasts did</summary>
+    <p class="mut" id="rec-sum"></p>
+    <div id="rec-list"></div>
+  </details>
+
   <h2 id="custom">Predict any match</h2>
   <div class="card">
     <div class="row">
@@ -185,7 +191,21 @@ async function loadDaily() {
     if (!res.ok) throw new Error(res.status);
     daily = await res.json();
     renderDays();
+    renderRecord(daily.record);
   } catch (e) { $('daily-note').textContent = 'Daily matches could not be loaded. You can still predict any match below.'; }
+}
+
+function renderRecord(r) {
+  if (!r || !r.logged) return;
+  const name = {home_win: 'Home', draw: 'Draw', away_win: 'Away'};
+  $('rec-sum').textContent = r.settled < 10
+    ? `Forecasts are saved before kick-off and never edited. ${r.logged} saved since ${r.since}; ${r.settled} played so far. Statistics appear after 10 results.`
+    : `Forecasts are saved before kick-off and never edited. Of ${r.settled} played matches, the most likely result happened in ${r.accuracy}% (log loss ${r.log_loss}; lower is better). Small samples are noisy. This is not betting advice.`;
+  const cal = r.calibration.length ? '<p class="mut">When we gave a result this chance, it happened:</p><table>' + r.calibration.map(c =>
+    `<tr><td>${c.low}–${c.high}%</td><td>${c.observed}% of the time</td><td class="mut">${c.n} cases</td></tr>`).join('') + '</table>' : '';
+  $('rec-list').innerHTML = cal + (r.recent.length ? '<h3>Latest results</h3><table>' + r.recent.map(x =>
+    `<tr><td><span class="res ${x.right ? 'W' : 'L'}">${x.right ? '✓' : '✗'}</span></td><td>${esc(x.home)} ${x.score} ${esc(x.away)}</td><td class="mut">We said: ${name[x.pick]} ${x.probabilities[{home_win: 'home_win', draw: 'draw', away_win: 'away_win'}[x.pick]]}%</td></tr>`).join('') + '</table>' : '');
+  $('record').hidden = false;
 }
 
 function dayLabel(d) {
