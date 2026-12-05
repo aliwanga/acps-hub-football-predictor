@@ -23,7 +23,7 @@ from predictor.data import COLUMNS, DATA_DIR, MATCHES_CSV, normalise
 
 UA = {"User-Agent": "Mozilla/5.0 acps-hub-football-predictor"}
 INTL_URL = "https://raw.githubusercontent.com/martj42/international_results/master/results.csv"
-MAIN_LEAGUES = ["E0", "E1", "E2", "E3", "EC", "SC0", "SC1", "D1", "D2", "I1", "I2", "SP1", "SP2",
+MAIN_LEAGUES = ["E0", "E1", "E2", "E3", "EC", "SC0", "SC1", "SC2", "SC3", "D1", "D2", "I1", "I2", "SP1", "SP2",
                 "F1", "F2", "N1", "B1", "P1", "T1", "G1"]
 EXTRA_LEAGUES = ["ARG", "AUT", "BRA", "CHN", "DNK", "FIN", "IRL", "JPN", "MEX", "NOR", "POL",
                  "ROU", "RUS", "SWE", "SWZ", "USA"]
@@ -55,10 +55,25 @@ def international() -> pd.DataFrame | None:
     return df[COLUMNS]
 
 
+def fixture_codes() -> list[str]:
+    """Division codes in the upcoming-fixtures feed that our fixed list lacks, so a
+    league that appears there always gets its history downloaded (and a prediction)."""
+    feed = get("https://www.football-data.co.uk/fixtures.csv")
+    if feed is None:
+        return []
+    feed = feed.rename(columns=lambda c: str(c).lstrip("\ufeff").replace("ï»¿", "").strip())
+    if "Div" not in feed.columns:
+        return []
+    found = {str(c).strip() for c in feed["Div"].dropna()}
+    return sorted(c for c in found if c.isalnum() and c not in MAIN_LEAGUES + EXTRA_LEAGUES)
+
+
 def main_leagues(first_year: int) -> list[pd.DataFrame]:
     out = []
+    codes = MAIN_LEAGUES + fixture_codes()
+    print("  leagues:", " ".join(codes))
     for season in season_codes(first_year):
-        for code in MAIN_LEAGUES:
+        for code in codes:
             df = get(f"https://www.football-data.co.uk/mmz4281/{season}/{code}.csv")
             if df is None or not {"Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"} <= set(df.columns):
                 continue
