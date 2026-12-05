@@ -4,9 +4,10 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 3 * * *"        # data and ratings refresh, 03:00 UTC
-    - cron: "0 11 * * *"       # midday refresh for the day's fixtures
-    - cron: "0 18 * * 2,5"     # after the club fixtures feed updates (Tue/Fri)
+    # GitHub may start scheduled runs late or skip one, so we schedule several a day.
+    # Times are UTC (Nairobi is UTC+3): about 06:00, 12:00, 18:00 and 00:00 local.
+    - cron: "17 3,9,15,21 * * *"
+    - cron: "40 13 * * 2,5"    # after the club fixtures feed updates (Tue/Fri)
   workflow_dispatch:
     inputs:
       club_test:
@@ -76,4 +77,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v4y-pages@v4
