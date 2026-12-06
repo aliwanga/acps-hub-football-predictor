@@ -10,6 +10,11 @@
 <link rel="shortcut icon" href="assets/favicon.ico">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta name="theme-color" content="#060808">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ACPS Predictor">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ACPS HUB">
 <meta property="og:title" content="ACPS-HUB FOOTBALL PREDICTOR">
@@ -18,6 +23,15 @@
 <meta name="twitter:card" content="summary_large_image">
 <style>
   summary{cursor:pointer}
+  [hidden]{display:none !important}
+  .acct-bar{display:flex;justify-content:flex-end;margin:0 0 8px}
+  .acct-bar button{width:auto;padding:6px 14px;font-size:.85rem}
+  dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(92vw,380px)}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  dialog h2{margin:0 0 10px;font-size:1.1rem}
+  dialog form>*{margin-bottom:10px}
+  .linkbtn{background:none;color:var(--brand-blue);border:0;padding:2px 0;width:auto;font-weight:500;font-size:.85rem;text-align:left}
+  .ok{color:var(--home);font-size:.85rem}
   .chips button{width:auto;padding:6px 12px;border-radius:999px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500;font-size:.85rem}
   .chips button[aria-pressed="true"]{background:var(--accent);color:#06210f;border-color:var(--accent);font-weight:700}
   .league{margin:16px 0 2px;font-size:.8rem;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
@@ -72,6 +86,7 @@
 </head>
 <body>
 <main>
+  <div class="acct-bar" id="acct-bar" hidden><button type="button" id="acct-open">Sign in</button></div>
   <header class="site-head">
     <a href="./" aria-label="ACPS Hub home"><img src="assets/icon-192.png" width="76" height="76" alt="ACPS Hub logo"></a>
     <div>
@@ -80,13 +95,46 @@
       <p class="tag">Building smart solutions for better communities</p>
     </div>
   </header>
+  <div class="banner" id="install" hidden>
+    <span id="install-text">Install this app on your device.</span>
+    <button type="button" id="install-btn" style="width:auto;margin-left:8px;padding:6px 14px" hidden>Install</button>
+  </div>
   <p class="sub" id="sub">Elo + Poisson ratings blended with a machine-learning model.</p>
   <div id="demo" class="banner" hidden>Demo data: the teams are fictional. Run <code>python fetch_data.py</code> then <code>python train.py</code> for real teams.</div>
+
+  <details class="card" id="account" hidden>
+    <summary>My account</summary>
+    <p class="mut" id="acct-email"></p>
+    <h3>Favourite teams</h3>
+    <div id="fav-list"></div>
+    <div class="row" style="margin-top:8px"><input id="fav-input" list="teams" placeholder="Add a team" aria-label="Add a favourite team"><button type="button" id="fav-add" style="width:auto">Add</button></div>
+    <h3>My predictions</h3>
+    <div id="hist-list"></div>
+    <p class="mut" id="acct-note"></p>
+    <button type="button" class="ghost" id="hist-clear" style="width:auto;margin-right:8px">Clear history</button>
+    <button type="button" class="ghost" id="acct-out" style="width:auto">Sign out</button>
+    <p class="mut">We store your email, favourite teams and prediction history, only to show them to you. Predictions are not betting advice.</p>
+  </details>
+
+  <dialog id="auth-dlg">
+    <h2 id="auth-title">Sign in</h2>
+    <form id="auth-form">
+      <div><label for="auth-email">Email</label><input id="auth-email" type="email" autocomplete="email" required></div>
+      <div><label for="auth-pass">Password</label><input id="auth-pass" type="password" autocomplete="current-password" required></div>
+      <button type="submit" id="auth-submit">Sign in</button>
+      <button type="button" class="ghost" id="auth-google">Continue with Google</button>
+      <button type="button" class="linkbtn" id="auth-forgot">Forgot password?</button>
+      <div class="err" id="auth-err" role="alert"></div><div class="ok" id="auth-info" role="status"></div>
+      <button type="button" class="linkbtn" id="auth-switch">New here? Create an account</button>
+    </form>
+    <button type="button" class="ghost" id="auth-close">Close</button>
+  </dialog>
 
   <section class="card" id="daily">
     <h2 id="day-title">Today's matches</h2>
     <div class="chips" id="days"></div>
     <input id="search" type="search" placeholder="Search team or league" aria-label="Search matches" style="margin-top:10px">
+    <label class="check" id="fav-only-row" hidden><input type="checkbox" id="fav-only"> Only my favourite teams</label>
     <p class="mut" id="daily-note">Loading matches…</p>
     <div id="matches"></div>
   </section>
@@ -259,7 +307,9 @@ function matchCard(f, i) {
 function renderMatches() {
   const term = $('search').value.trim().toLowerCase();
   const all = daily.fixtures.map((f, i) => [f, i]).filter(([f]) => localDay(f) === day);
+  const fav = window.acpsFavOnly ? window.acpsFavourites : null;
   const shown = all.filter(([f]) => `${f.home} ${f.away} ${f.competition}`.toLowerCase().includes(term))
+    .filter(([f]) => !fav || fav.has(f.home) || fav.has(f.away))
     .sort(([a], [b]) => a.competition.localeCompare(b.competition) || (a.kickoff_utc || '').localeCompare(b.kickoff_utc || ''));
   $('day-title').textContent = day === iso(new Date()) ? "Today's matches" : `Matches: ${dayLabel(day)}`;
   const notes = [shown.length ? `${shown.length} match${shown.length === 1 ? '' : 'es'}. Tap one to see past results.`
@@ -284,6 +334,7 @@ $('matches').addEventListener('click', e => {
   predict();
 });
 loadDaily();
+window.acpsRefresh = () => { if (daily) renderMatches(); };
 
 function showAccuracy(r) {
   const e = r.ensemble, base = r.baselines.class_prior;
@@ -318,6 +369,7 @@ async function predict() {
       ...(hasInj ? {injuries: {home: readInj('home'), away: readInj('away')}} : {})});
     if (!ok) throw new Error(d.error || 'Request failed');
     render(d);
+    if (window.acpsOnPredict) window.acpsOnPredict(d);
   } catch (e) { $('err').textContent = e.message; }
   $('go').disabled = false;
 }
@@ -347,6 +399,29 @@ function render(d) {
   $('out').hidden = false;
   $('out').scrollIntoView({behavior: 'smooth'});
 }
+
+// ---------------------------------------------------------------- install as an app
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+(() => {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (standalone) return;
+  let saved = null;
+  window.addEventListener('beforeinstallprompt', e => {       // Chrome, Edge, Android
+    e.preventDefault(); saved = e;
+    $('install-btn').hidden = false; $('install').hidden = false;
+  });
+  $('install-btn').addEventListener('click', async () => {
+    if (!saved) return;
+    saved.prompt(); await saved.userChoice; saved = null; $('install').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {         // iPhone/iPad have no install button
+    $('install-text').textContent = 'To install on iPhone: tap the Share button in Safari, then "Add to Home Screen".';
+    $('install').hidden = false;
+  }
+})();
 </script>
+<script src="firebase-config.js"></script>
+<script type="module" src="account.js"></script>
 </body>
 </html>
