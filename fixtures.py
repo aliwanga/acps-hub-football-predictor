@@ -38,6 +38,25 @@ LEAGUE_NAMES = {
 }
 
 
+LEAGUE_ORDER = {code: i for i, code in enumerate(LEAGUE_NAMES)}   # top divisions first
+
+
+def competition_parts(tournament: str) -> tuple[str, str, int]:
+    """(country, league, sort rank) used to group the daily list by country, then league."""
+    if tournament.startswith("League "):
+        code = tournament.removeprefix("League ")
+        name = LEAGUE_NAMES.get(code)
+        rank = LEAGUE_ORDER.get(code, 900)
+        if name and ": " in name:
+            country, league = name.split(": ", 1)
+        elif name:
+            country, league = name, "League"
+        else:
+            country, league = "Other leagues", tournament
+        return country, league, rank
+    return "International", tournament or "Other matches", 1000
+
+
 def competition_name(tournament: str) -> str:
     code = tournament.removeprefix("League ")
     return LEAGUE_NAMES.get(code, tournament) if tournament.startswith("League ") else tournament
@@ -168,7 +187,9 @@ def predict_fixtures(predictor, matches: pd.DataFrame, fixtures: pd.DataFrame, t
             continue
         item = {"date": str(day.date()), "kickoff_utc": f.kickoff_utc or None, "home": home,
                 "away": away, "neutral": bool(f.neutral),
-                "competition": competition_name(f.tournament) or "Other", "prediction": None,
+                "competition": competition_name(f.tournament) or "Other",
+                "country": competition_parts(f.tournament)[0], "league": competition_parts(f.tournament)[1],
+                "rank": competition_parts(f.tournament)[2], "prediction": None,
                 "recent": {"home": recent_results(matches, home, day),
                            "away": recent_results(matches, away, day)},
                 "meetings": last_meetings(matches, home, away, day)}
