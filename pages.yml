@@ -4,10 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # GitHub may start scheduled runs late or skip one, so we schedule several a day.
-    # Times are UTC (Nairobi is UTC+3): about 06:00, 12:00, 18:00 and 00:00 local.
-    - cron: "17 3,9,15,21 * * *"
-    - cron: "40 13 * * 2,5"    # after the club fixtures feed updates (Tue/Fri)
+    # Twice a day, 12 hours apart (UTC; Nairobi is UTC+3): about 08:17 and 20:17 local time.
+    # The minutes are off the hour on purpose, because GitHub is busiest at :00.
+    - cron: "17 5,17 * * *"
   workflow_dispatch:
     inputs:
       club_test:
