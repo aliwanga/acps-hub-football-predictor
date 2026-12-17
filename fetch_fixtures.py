@@ -42,9 +42,19 @@ def main() -> None:
         print(f"{name}: {len(found)} fixtures")
         frames.append(found)
 
+    africa = DATA_DIR / "africa_fixtures.csv"           # written by fetch_africa.py
+    if africa.exists():
+        try:
+            found = pd.read_csv(africa, keep_default_na=False)[FIXTURE_COLUMNS]
+            status["africa"] = {"ok": True, "count": len(found)}
+            print(f"africa: {len(found)} fixtures")
+            frames.append(found)
+        except Exception as exc:
+            print(f"WARNING: could not read {africa}: {exc}")
     DATA_DIR.mkdir(exist_ok=True)
     filled = [f for f in frames if len(f)]
     df = pd.concat(filled, ignore_index=True) if filled else pd.DataFrame(columns=FIXTURE_COLUMNS)
+    df = df.drop_duplicates(["date", "home_team", "away_team"], keep="last")
     tmp = FIXTURES_CSV.with_suffix(".tmp")
     df.to_csv(tmp, index=False)
     tmp.replace(FIXTURES_CSV)

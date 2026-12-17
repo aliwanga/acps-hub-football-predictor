@@ -118,6 +118,15 @@ if __name__ == "__main__":
         print("Club leagues (extra)...")
         extra = extra_leagues()   # these files hold all seasons, so filter by year here
         frames += [e[e["date"].dt.year >= args.since] for e in extra]
+    africa = DATA_DIR / "africa_matches.csv"            # written by fetch_africa.py
+    if not args.no_clubs and africa.exists():
+        try:
+            a = pd.read_csv(africa)
+            a["date"] = pd.to_datetime(a["date"], errors="coerce")
+            frames.append(a[a["date"].dt.year >= args.since][COLUMNS])
+            print(f"African leagues: {len(a):,} matches")
+        except Exception as exc:
+            print(f"WARNING: could not read {africa}: {exc}")
     if not frames:
         raise SystemExit("Nothing downloaded. Check your internet connection / firewall.")
 

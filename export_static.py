@@ -183,7 +183,7 @@ def main() -> None:
     shutil.copy(ROOT / "static" / "index.html", SITE / "index.html")
     shutil.copy(ROOT / "static" / "manifest.webmanifest", SITE / "manifest.webmanifest")
     shutil.copy(ROOT / "static" / "sw.js", SITE / "sw.js")
-    for name in ("account.js", "firebase-config.js"):
+    for name in ("account.js", "firebase-config.js", "site-config.js"):
         shutil.copy(ROOT / "static" / name, SITE / name)
     shutil.copytree(ROOT / "static" / "assets", SITE / "assets")     # logo, favicons, social card
     shutil.copy(ROOT / "static" / "assets" / "favicon.ico", SITE / "favicon.ico")
@@ -191,7 +191,7 @@ def main() -> None:
     ensure_fixtures()
     matches, _ = load_matches()
     daily = daily_payload(p, matches, use_stored_injuries=False)
-    added = trackrecord.add_forecasts(daily["fixtures"])
+    added = trackrecord.add_forecasts([f for f in daily["fixtures"] if not f.get("final")])
     daily["record"] = trackrecord.summary(trackrecord.load_log(), matches)
     print(f"Track record: {added} new forecasts saved, {daily['record']['settled']} scored so far")
     (SITE / "fixtures.json").write_text(json.dumps(daily, separators=(",", ":")))
