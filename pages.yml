@@ -39,13 +39,18 @@ jobs:
         with:
           node-version: "20"
       - run: pip install -r requirements.txt
+      - name: Download African leagues (Kenya and others; never stops the update)
+        continue-on-error: true
+        env:
+          SPORTSDB_KEY: ${{ secrets.SPORTSDB_KEY }}
+        run: python fetch_africa.py
       - name: Download real match data
         run: python fetch_data.py
       - name: Download upcoming fixtures
         run: python fetch_fixtures.py
       - name: Run tests (a failing test is reported but never stops the daily update)
         continue-on-error: true
-        run: python -m unittest tests.test_fixtures tests.test_trackrecord
+        run: python -m unittest tests.test_fixtures tests.test_trackrecord tests.test_finals_africa
       - name: Train models
         run: python train.py
       - name: Export static site (refuses demo data)
