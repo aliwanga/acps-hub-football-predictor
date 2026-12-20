@@ -53,6 +53,9 @@ jobs:
         run: python -m unittest tests.test_fixtures tests.test_trackrecord tests.test_finals_africa
       - name: Train models
         run: python train.py
+      - name: Create site-config.js if it was not uploaded yet
+        run: |
+          test -f static/site-config.js || printf 'window.SITE_CONFIG = {goatcounter: null};\n' > static/site-config.js
       - name: Export static site (refuses demo data)
         run: python export_static.py
       - name: Verify the browser engine matches Python
