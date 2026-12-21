@@ -51,6 +51,15 @@
   .match .teams{font-weight:600}
   .match .bar{height:8px;margin:6px 0 4px}
   .match h3{font-size:.85rem;margin:12px 0 2px}
+  .picks{margin:12px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+  .picks h3{margin:0 0 6px;font-size:.9rem;color:var(--accent)}
+  .picks ol{margin:0;padding-left:1.3em}
+  .picks li{margin:4px 0}
+  .picks button{all:unset;cursor:pointer;color:var(--text);text-decoration:underline dotted}
+  .final{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-weight:700;font-size:.85rem}
+  .final.ok{border-color:var(--home);color:var(--home)} .final.no{border-color:var(--bad);color:var(--bad)}
+  .share{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .share a,.share button{width:auto;padding:5px 12px;font-size:.8rem;text-decoration:none;border-radius:8px;border:1px solid var(--line);background:none;color:var(--text);cursor:pointer;font:inherit;font-size:.8rem}
   .res{display:inline-block;width:1.5em;text-align:center;border-radius:4px;font-weight:700;color:#06210f}
   .res.W{background:var(--home)} .res.D{background:var(--draw)} .res.L{background:var(--away)}
   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
@@ -148,6 +157,7 @@
     <input id="search" type="search" placeholder="Search team or league" aria-label="Search matches" style="margin-top:10px">
     <div class="toolbar"><button type="button" class="ghost" id="exp-all">Expand all</button><button type="button" class="ghost" id="col-all">Collapse all</button></div>
     <label class="check" id="fav-only-row" hidden><input type="checkbox" id="fav-only"> Only my favourite teams</label>
+    <div class="picks" id="picks" hidden></div>
     <p class="mut" id="daily-note">Loading matches…</p>
     <div id="matches"></div>
   </section>
@@ -210,6 +220,7 @@
   <footer>
     <img class="foot-logo" src="assets/logo-small.png" width="150" height="150" alt="ACPS Hub" loading="lazy">
     <b>© 2026 ACPS HUB. All rights reserved.</b><br>
+    <span class="mut">Some African league data from <a href="https://www.thesportsdb.com" target="_blank" rel="noopener">TheSportsDB</a>. Visitor counts, if enabled, use GoatCounter: no cookies, no personal data.</span><br>
     Developed by Allan.<br>
     Building smart solutions for better communities through technology and innovation
   </footer>
@@ -272,6 +283,8 @@ function renderRecord(r) {
 function dayLabel(d) {
   const today = new Date(), next = new Date();
   next.setDate(next.getDate() + 1);
+  const prev = new Date(); prev.setDate(prev.getDate() - 1);
+  if (d === iso(prev)) return 'Yesterday';
   if (d === iso(today)) return 'Today';
   if (d === iso(next)) return 'Tomorrow';
   return new Date(d + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
@@ -279,7 +292,9 @@ function dayLabel(d) {
 
 function renderDays() {
   const today = iso(new Date());
-  const days = [...new Set([today, ...daily.fixtures.map(localDay).filter(d => d >= today)])].sort();
+  const yest = new Date(); yest.setDate(yest.getDate() - 1);
+  const first = iso(yest);       // yesterday stays visible so final scores can be checked
+  const days = [...new Set([today, ...daily.fixtures.map(localDay).filter(d => d >= first)])].sort();
   $('days').innerHTML = days.map(d => `<button type="button" data-day="${d}" aria-pressed="${d === day}">${esc(dayLabel(d))}</button>`).join('');
   renderMatches();
 }
@@ -296,24 +311,40 @@ function verdict(f) {
   return p[key] < 45 ? `Too close to call (slight edge: ${label}, ${p[key]}%)` : `${label} (${p[key]}%)`;
 }
 
+const OUT = {home_win: 'Home win', draw: 'Draw', away_win: 'Away win'};
+const SITE_URL = location.protocol === 'file:' ? '' : location.origin + location.pathname;
+function shareText(f) {
+  const q = f.prediction;
+  const what = q ? `${verdict(f)}` : 'no prediction yet';
+  return `${f.home} v ${f.away} (${f.competition}): ${f.final ? `final ${f.final.score}. We said ` : ''}${what}. ACPS-HUB Football Predictor, not betting advice.${SITE_URL ? ' ' + SITE_URL : ''}`;
+}
+
 function matchCard(f, i) {
-  const time = f.kickoff_utc ? new Date(f.kickoff_utc).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}) : 'Time not listed';
-  const started = f.kickoff_utc && new Date(f.kickoff_utc) < new Date() ? ' · kick-off time has passed' : '';
+  const time = f.final ? 'Full time' : f.kickoff_utc ? new Date(f.kickoff_utc).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}) : 'Time not listed';
+  const started = !f.final && f.kickoff_utc && new Date(f.kickoff_utc) < new Date() ? ' · kick-off time has passed' : '';
+  const fin = f.final ? `<span class="final ${f.final.right === null ? '' : f.final.right ? 'ok' : 'no'}">${esc(f.final.score)}${f.final.right === null ? '' : f.final.right ? ' ✓' : ' ✗'}</span>` : '';
   const q = f.prediction;
   const bar = q ? ['home_win', 'draw', 'away_win'].map((k, n) =>
     `<div style="width:${q.probabilities[k]}%;background:var(${['--home', '--draw', '--away'][n]})"></div>`).join('') : '';
-  return `<details class="match"><summary>
-      <span class="teams">${esc(f.home)} v ${esc(f.away)}</span>
+  const verdictLine = f.final && q
+    ? `<div><b>We said: ${esc(verdict(f))}</b> · Result: ${OUT[f.final.outcome]}</div>` : `<div><b>${q ? esc(verdict(f)) : ''}</b></div>`;
+  const share = `<div class="share"><button type="button" data-share="${i}">Share</button>
+      <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareText(f))}">WhatsApp</a></div>`;
+  const noPast = f.final && !q;      // score-only rows have no form tables
+  return `<details class="match" id="m${i}"><summary>
+      <span class="teams">${esc(f.home)} v ${esc(f.away)}${fin}</span>
       <div class="mut">${esc(time)}${started}${f.neutral ? ' · neutral venue' : ''}</div>
-      ${q ? `<div class="bar">${bar}</div><div><b>${esc(verdict(f))}</b></div>
+      ${q ? `<div class="bar">${bar}</div>${verdictLine}
       <div class="mut">Home ${q.probabilities.home_win}% · Draw ${q.probabilities.draw}% · Away ${q.probabilities.away_win}%</div>`
       : `<div class="mut">No prediction. ${esc(f.reason || '')}</div>`}
     </summary>
-    ${q ? `<p>Most likely score: <b>${q.likely_score.score}</b> (${q.likely_score.probability}% chance). Expected goals: ${q.expected_goals.home} – ${q.expected_goals.away}.</p>` : ''}
-    <p class="mut">Form, newest first: ${esc(f.home)} ${formLine(f.recent.home)} &nbsp; ${esc(f.away)} ${formLine(f.recent.away)}</p>
+    ${q && q.likely_score ? `<p>Most likely score: <b>${q.likely_score.score}</b> (${q.likely_score.probability}% chance). Expected goals: ${q.expected_goals.home} – ${q.expected_goals.away}.</p>` : ''}
+    ${noPast ? '' : `<p class="mut">Form, newest first: ${esc(f.home)} ${formLine(f.recent.home)} &nbsp; ${esc(f.away)} ${formLine(f.recent.away)}</p>
     ${results(f.recent.home, f.home)}${results(f.recent.away, f.away)}
-    ${f.meetings.length ? results(f.meetings, `Last meetings, from ${f.home}'s side`) : ''}
-    ${q ? `<button type="button" class="ghost" style="margin-top:10px" data-match="${i}">Add injuries / full analysis</button>` : ''}
+    ${f.meetings.length ? results(f.meetings, `Last meetings, from ${f.home}'s side`) : ''}`}
+    ${f.final && !q ? `<p class="mut">${esc(f.reason || '')}</p>` : ''}
+    ${share}
+    ${q && !f.final ? `<button type="button" class="ghost" style="margin-top:10px" data-match="${i}">Add injuries / full analysis</button>` : ''}
   </details>`;
 }
 
@@ -327,10 +358,30 @@ function renderMatches() {
   $('day-title').textContent = day === iso(new Date()) ? "Today's matches" : `Matches: ${dayLabel(day)}`;
   const notes = [shown.length ? `${shown.length} match${shown.length === 1 ? '' : 'es'}. Tap one to see past results.`
     : all.length ? 'No matches fit your search.' : 'No matches listed for this day in our sources. That does not mean none are being played.'];
+  const hours = (Date.now() - new Date(daily.generated_at).getTime()) / 36e5;
+  if (hours > 30) notes.push(`Warning: this list is ${Math.floor(hours / 24)} day(s) old. The automatic update is late, so matches shown may be out of date.`);
   if (Object.values(daily.sources).some(s => !s.ok)) notes.push('A fixture source failed on the last update, so some matches may be missing.');
   notes.push(`Updated ${new Date(daily.generated_at).toLocaleString()}. Results data through ${daily.data_through}.`);
   $('daily-note').textContent = notes.join(' ');
   $('matches').innerHTML = groupMatches(shown);
+  renderPicks(all);
+}
+
+// ---------------------------------------------------------------- top picks of the day
+const PICK_MIN = 55, PICK_MAX = 5;
+function renderPicks(all) {
+  const box = $('picks');
+  const now = new Date();
+  const cands = all.filter(([f]) => f.prediction && !f.final && !(f.kickoff_utc && new Date(f.kickoff_utc) < now))
+    .map(([f, i]) => [f, i, f.prediction.probabilities[f.prediction.pick]])
+    .filter(([, , p]) => p >= PICK_MIN).sort((a, b) => b[2] - a[2]).slice(0, PICK_MAX);
+  if (!all.some(([f]) => !f.final)) { box.hidden = true; return; }
+  const label = f => ({home_win: `${f.home} to win`, draw: 'Draw', away_win: `${f.away} to win`}[f.prediction.pick]);
+  box.innerHTML = '<h3>Top picks of the day</h3>' + (cands.length
+    ? '<ol>' + cands.map(([f, i, p]) => `<li><button type="button" data-goto="${i}">${esc(f.home)} v ${esc(f.away)}</button>: <b>${esc(label(f))}</b> (${p}%) <span class="mut">${esc(f.league || '')}</span></li>`).join('') + '</ol>'
+    : '<p class="mut">No strong favourites for this day (none above ' + PICK_MIN + '%).</p>')
+    + '<p class="mut" style="margin:6px 0 0">These are the most confident forecasts that have not started. Even 70% means it fails 3 times in 10. Not betting advice.</p>';
+  box.hidden = false;
 }
 
 // ---------------------------------------------------------------- country / league groups
@@ -379,6 +430,26 @@ $('col-all').addEventListener('click', () => {
 
 $('days').addEventListener('click', e => { if (e.target.dataset.day) { day = e.target.dataset.day; renderDays(); } });
 $('search').addEventListener('input', () => daily && renderMatches());
+document.addEventListener('click', async e => {
+  const t = e.target.closest ? e.target.closest('[data-share],[data-goto]') : null;
+  if (!t) return;
+  if (t.dataset.goto !== undefined) {                       // jump from Top picks to the match
+    const el = $('m' + t.dataset.goto);
+    if (!el) return;
+    for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+    el.open = true; el.scrollIntoView({behavior: 'smooth', block: 'center'});
+    return;
+  }
+  const f = daily.fixtures[t.dataset.share];
+  if (!f) return;
+  const text = shareText(f);
+  try {
+    if (navigator.share) { await navigator.share({text}); return; }
+  } catch (err) { if (err && err.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); t.textContent = 'Copied'; }
+  catch (err) { t.textContent = 'Copy failed'; }
+  setTimeout(() => { t.textContent = 'Share'; }, 2000);
+});
 $('matches').addEventListener('click', e => {
   const f = daily.fixtures[e.target.dataset.match];
   if (!f) return;
@@ -472,6 +543,17 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
     $('install-text').textContent = 'To install on iPhone: tap the Share button in Safari, then "Add to Home Screen".';
     $('install').hidden = false;
   }
+})();
+</script>
+<script src="site-config.js" onerror="void 0"></script>
+<script>
+(() => {   // optional visitor counter (GoatCounter): cookie-free, no personal data. Off until a code is set in site-config.js.
+  const code = window.SITE_CONFIG && window.SITE_CONFIG.goatcounter;
+  if (!code || !/^[a-z0-9-]+$/i.test(code) || location.protocol === 'file:') return;
+  const s = document.createElement('script');
+  s.async = true; s.src = 'https://gc.zgo.at/count.js';
+  s.dataset.goatcounter = `https://${code}.goatcounter.com/count`;
+  document.head.appendChild(s);
 })();
 </script>
 <script src="firebase-config.js"></script>

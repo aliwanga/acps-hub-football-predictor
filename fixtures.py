@@ -35,6 +35,9 @@ LEAGUE_NAMES = {
     "BRA": "Brazil", "CHN": "China", "DNK": "Denmark", "FIN": "Finland", "IRL": "Ireland",
     "JPN": "Japan", "MEX": "Mexico", "NOR": "Norway", "POL": "Poland", "ROU": "Romania",
     "RUS": "Russia", "SWE": "Sweden", "SWZ": "Switzerland", "USA": "USA",
+    "KEN1": "Kenya: Premier League", "UGA1": "Uganda: Premier League",
+    "ZAF1": "South Africa: Premier Soccer League", "EGY1": "Egypt: Premier League",
+    "NGA1": "Nigeria: NPFL", "GHA1": "Ghana: Premier League",
 }
 
 
@@ -207,11 +210,58 @@ def predict_fixtures(predictor, matches: pd.DataFrame, fixtures: pd.DataFrame, t
     return out
 
 
+FINISHED_DAYS = 2          # how many days back to show final scores
+
+
+def _outcome(h: float, a: float) -> str:
+    return "home_win" if h > a else "draw" if h == a else "away_win"
+
+
+def finished_fixtures(matches: pd.DataFrame, log: pd.DataFrame, today=None,
+                      days: int = FINISHED_DAYS) -> list[dict]:
+    """Matches played in the last `days` days, with the forecast we SAVED before kick-off
+    (from history/forecasts.csv). Matches we never forecast are shown with the score only,
+    so a late prediction can never be passed off as a real one."""
+    today = pd.Timestamp(today or datetime.now(timezone.utc).date())
+    window = matches[(matches.date >= today - timedelta(days=days)) & (matches.date <= today)]
+    saved = {}
+    if log is not None and not log.empty:
+        for r in log.itertuples(index=False):
+            saved[(str(r.date), r.home, r.away)] = r
+    out = []
+    for m in window.sort_values(["date", "tournament", "home_team"]).itertuples(index=False):
+        if m.home_team == m.away_team or pd.isna(m.home_score) or pd.isna(m.away_score):
+            continue
+        day = m.date
+        comp = competition_parts(m.tournament)
+        outcome = _outcome(m.home_score, m.away_score)
+        item = {"date": str(day.date()), "kickoff_utc": None, "home": m.home_team, "away": m.away_team,
+                "neutral": bool(m.neutral), "competition": competition_name(m.tournament) or "Other",
+                "country": comp[0], "league": comp[1], "rank": comp[2], "prediction": None,
+                "recent": {"home": [], "away": []}, "meetings": [],
+                "final": {"score": f"{int(m.home_score)}-{int(m.away_score)}", "outcome": outcome, "right": None}}
+        r = saved.get((item["date"], m.home_team, m.away_team))
+        if r is None:
+            item["reason"] = "We did not save a forecast for this match before kick-off."
+        else:
+            probs = {"home_win": float(r.p_home), "draw": float(r.p_draw), "away_win": float(r.p_away)}
+            pick = max(probs, key=probs.get)
+            item["prediction"] = {"probabilities": probs, "pick": pick}
+            item["final"]["right"] = pick == outcome
+            item["recent"] = {"home": recent_results(matches, m.home_team, day),
+                              "away": recent_results(matches, m.away_team, day)}
+            item["meetings"] = last_meetings(matches, m.home_team, m.away_team, day)
+        out.append(item)
+    return out
+
+
 def daily_payload(predictor, matches: pd.DataFrame, use_stored_injuries: bool = True) -> dict:
+    from . import trackrecord
     status = load_status()
+    upcoming = predict_fixtures(predictor, matches, load_fixtures(),
+                                use_stored_injuries=use_stored_injuries)
     return {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
             "fetched_at": status["fetched_at"], "sources": status["sources"],
             "data_through": predictor.report["data_through"],
             "data_is_demo": predictor.report["is_demo"],
-            "fixtures": predict_fixtures(predictor, matches, load_fixtures(),
-                                         use_stored_injuries=use_stored_injuries)}
+            "fixtures": upcoming + finished_fixtures(matches, trackrecord.load_log())}
