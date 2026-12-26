@@ -39,6 +39,14 @@ jobs:
         with:
           node-version: "20"
       - run: pip install -r requirements.txt
+      - name: Move files uploaded to the wrong folder into place
+        run: |
+          [ -f index.html ] && cp -f index.html static/index.html || true
+          [ -f fixtures.py ] && cp -f fixtures.py predictor/fixtures.py || true
+          [ -f test_fixtures.py ] && cp -f test_fixtures.py tests/test_fixtures.py || true
+          [ -f test_finals_africa.py ] && cp -f test_finals_africa.py tests/test_finals_africa.py || true
+          [ -f trackrecord.py ] && cp -f trackrecord.py predictor/trackrecord.py || true
+          true
       - name: Download African leagues (Kenya and others; never stops the update)
         continue-on-error: true
         env:
