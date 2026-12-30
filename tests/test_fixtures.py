@@ -52,6 +52,14 @@ class TestFixtures(unittest.TestCase):
         self.assertEqual(len(rows), 5)
         self.assertEqual((rows[0]["result"], rows[0]["venue"], rows[1]["score"]), ("D", "H", "0-2"))
 
+    def test_grouping_by_country_and_league(self):
+        self.assertEqual(fx.competition_parts("League E0")[:2], ("England", "Premier League"))
+        self.assertEqual(fx.competition_parts("League SC3")[:2], ("Scotland", "League Two"))
+        self.assertEqual(fx.competition_parts("League ARG")[:2], ("Argentina", "League"))
+        self.assertEqual(fx.competition_parts("League ZZ9")[0], "Other leagues")
+        self.assertEqual(fx.competition_parts("Friendly")[:2], ("International", "Friendly"))
+        self.assertLess(fx.competition_parts("League E0")[2], fx.competition_parts("League E1")[2])
+
     def test_predictions_window_and_unknown_teams(self):
         _, engine = build_table(MATCHES)
         listed = fx.parse_manual(pd.DataFrame({

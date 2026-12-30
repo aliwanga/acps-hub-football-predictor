@@ -52,6 +52,15 @@ Dates and times show in the viewer's time zone.
 - `fetch_data.py` downloads history for every division in a fixed list **plus any division that appears in the fixtures feed**, so a new league there gets its history and predictions automatically.
 - If the list on the page is more than 30 hours old, the page shows a warning.
 
+## Tabs, league tables and team pages
+
+The page has four tabs: **Matches**, **Tables**, **My teams** and **Predict**.
+
+- **Tables:** `predictor/tables.py` works out each club league's current-season table from the downloaded results (a season starts after the last gap of 60+ days with no matches). It is saved as `tables.json`. Leagues with no match in the last 150 days are left out. Because the tables come from results we hold, a missing match makes them differ from official tables.
+- **Team pages:** tap a team in a table, a match card or My teams to see its position, form, home and away record, next matches with our prediction, and its last 10 results.
+- **My teams:** follow teams (saved on the device, merged with account favourites when signed in) to see their next match and latest result in one place.
+- **Theme:** the Light/Dark button at the top remembers your choice.
+
 ## Kenyan and other African leagues
 
 `fetch_africa.py` downloads these from [TheSportsDB](https://www.thesportsdb.com) (credit shown in the page footer) because football-data.co.uk has none.

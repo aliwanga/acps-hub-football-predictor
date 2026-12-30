@@ -21,12 +21,14 @@
 <meta property="og:description" content="Building smart solutions for better communities. Football predictions from Elo, Poisson and machine learning.">
 <meta property="og:image" content="assets/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
+<script>try{var t=localStorage.getItem('acps-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
   summary{cursor:pointer}
   [hidden]{display:none !important}
   .acct-bar{display:flex;justify-content:flex-end;margin:0 0 8px}
   .acct-bar button{width:auto;padding:6px 14px;font-size:.85rem}
   dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(92vw,380px)}
+  dialog{max-height:88vh;overflow:auto}
   dialog::backdrop{background:rgba(0,0,0,.6)}
   dialog h2{margin:0 0 10px;font-size:1.1rem}
   dialog form>*{margin-bottom:10px}
@@ -34,11 +36,32 @@
   .ok{color:var(--home);font-size:.85rem}
   .chips button{width:auto;padding:6px 12px;border-radius:999px;background:var(--bg);color:var(--text);border:1px solid var(--line);font-weight:500;font-size:.85rem}
   .chips button[aria-pressed="true"]{background:var(--accent);color:#06210f;border-color:var(--accent);font-weight:700}
+  .grp{border:1px solid var(--line);border-radius:10px;margin:10px 0;background:var(--bg)}
+  .grp>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 12px;font-weight:700}
+  .grp>summary::-webkit-details-marker{display:none}
+  .grp>summary::before{content:'\25B8';color:var(--accent);transition:transform .15s}
+  .grp[open]>summary::before{transform:rotate(90deg)}
+  .grp>summary .gname{flex:1}
+  .count{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.75rem;color:var(--mut);font-weight:600}
+  .league-grp{margin:6px 10px 10px;background:var(--card)}
+  .league-grp>summary{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--accent)}
+  .league-grp .match{padding:9px 12px}
+  .toolbar{display:flex;gap:8px;margin-top:10px}
+  .toolbar button{width:auto;padding:5px 12px;font-size:.8rem}
   .league{margin:16px 0 2px;font-size:.8rem;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
   .match{border-bottom:1px solid var(--line);padding:9px 0}
   .match .teams{font-weight:600}
   .match .bar{height:8px;margin:6px 0 4px}
   .match h3{font-size:.85rem;margin:12px 0 2px}
+  .picks{margin:12px 0 4px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+  .picks h3{margin:0 0 6px;font-size:.9rem;color:var(--accent)}
+  .picks ol{margin:0;padding-left:1.3em}
+  .picks li{margin:4px 0}
+  .picks button{all:unset;cursor:pointer;color:var(--text);text-decoration:underline dotted}
+  .final{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-weight:700;font-size:.85rem}
+  .final.ok{border-color:var(--home);color:var(--home)} .final.no{border-color:var(--bad);color:var(--bad)}
+  .share{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .share a,.share button{width:auto;padding:5px 12px;font-size:.8rem;text-decoration:none;border-radius:8px;border:1px solid var(--line);background:none;color:var(--text);cursor:pointer;font:inherit;font-size:.8rem}
   .res{display:inline-block;width:1.5em;text-align:center;border-radius:4px;font-weight:700;color:#06210f}
   .res.W{background:var(--home)} .res.D{background:var(--draw)} .res.L{background:var(--away)}
   :root{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
@@ -46,6 +69,28 @@
   @media (prefers-color-scheme: light){
     :root{--bg:#f4f7f4;--card:#fff;--line:#dbe5dd;--text:#13201a;--mut:#5b6e62;
           --home:#16a34a;--draw:#737373;--away:#d97706;--accent:#5f9f0a;--brand-blue:#1f6fe0;--bad:#dc2626}}
+  :root[data-theme="dark"]{--bg:#0e1411;--card:#16201a;--line:#26352c;--text:#e8f1ea;--mut:#8fa396;
+        --home:#4ade80;--draw:#a3a3a3;--away:#f59e0b;--accent:#8fd81e;--brand-blue:#3b8cff;--bad:#f87171}
+  :root[data-theme="light"]{--bg:#f4f7f4;--card:#fff;--line:#dbe5dd;--text:#13201a;--mut:#5b6e62;
+        --home:#16a34a;--draw:#737373;--away:#d97706;--accent:#5f9f0a;--brand-blue:#1f6fe0;--bad:#dc2626}
+  .topbar{display:flex;justify-content:flex-end;margin:0 0 6px}
+  .topbar button{width:auto;padding:5px 12px;font-size:.8rem;background:none;color:var(--text);border:1px solid var(--line);font-weight:500}
+  .tabs{display:flex;gap:6px;margin:0 0 12px;position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0}
+  .tabs button{flex:1;width:auto;padding:9px 4px;font-size:.88rem;background:var(--card);color:var(--text);border:1px solid var(--line);font-weight:600;border-radius:10px}
+  .tabs button[aria-selected="true"]{background:var(--accent);color:#06210f;border-color:var(--accent)}
+  .lt{table-layout:auto} .lt td,.lt th{padding:6px 3px;text-align:center;white-space:nowrap}
+  .lt td.tn,.lt th.tn{text-align:left;white-space:normal;width:100%}
+  .lt td.pts{font-weight:700}
+  .tbtn{all:unset;cursor:pointer;color:var(--text);text-decoration:underline dotted;text-underline-offset:3px}
+  .lt .res{width:1.15em;font-size:.72rem;margin-left:1px}
+  .lt tr.me td{background:rgba(143,216,30,.12)}
+  @media (max-width:480px){.lt .wdl{display:none}}
+  .star{width:auto;padding:4px 10px;font-size:.85rem;background:none;color:var(--text);border:1px solid var(--line);font-weight:500}
+  .star[aria-pressed="true"]{color:var(--accent);border-color:var(--accent);font-weight:700}
+  .tgrid{display:grid;grid-template-columns:1fr repeat(5,auto);gap:4px 10px;font-size:.88rem;align-items:center}
+  .tgrid span:nth-child(6n+1){color:var(--mut)} .tgrid .hd{color:var(--mut);font-size:.75rem}
+  .mt-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--bg)}
+  .mt-card h3{margin:0 0 4px;font-size:1rem}
   .site-head{display:flex;align-items:center;gap:14px;margin:4px 0 14px;padding-bottom:14px;border-bottom:2px solid transparent;
         border-image:linear-gradient(90deg,var(--brand-blue),var(--accent)) 1}
   .site-head img{width:76px;height:76px;border-radius:16px;flex:none;background:#060808;box-shadow:0 2px 10px rgba(0,0,0,.35)}
@@ -86,6 +131,7 @@
 </head>
 <body>
 <main>
+  <div class="topbar"><button type="button" id="theme-btn" aria-label="Switch between light and dark theme">Theme</button></div>
   <div class="acct-bar" id="acct-bar" hidden><button type="button" id="acct-open">Sign in</button></div>
   <header class="site-head">
     <a href="./" aria-label="ACPS Hub home"><img src="assets/icon-192.png" width="76" height="76" alt="ACPS Hub logo"></a>
@@ -130,11 +176,21 @@
     <button type="button" class="ghost" id="auth-close">Close</button>
   </dialog>
 
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+    <button type="button" role="tab" data-tab="matches" aria-selected="true">Matches</button>
+    <button type="button" role="tab" data-tab="tables" aria-selected="false">Tables</button>
+    <button type="button" role="tab" data-tab="myteams" aria-selected="false">My teams</button>
+    <button type="button" role="tab" data-tab="predict" aria-selected="false">Predict</button>
+  </nav>
+
+  <div id="view-matches">
   <section class="card" id="daily">
     <h2 id="day-title">Today's matches</h2>
     <div class="chips" id="days"></div>
     <input id="search" type="search" placeholder="Search team or league" aria-label="Search matches" style="margin-top:10px">
+    <div class="toolbar"><button type="button" class="ghost" id="exp-all">Expand all</button><button type="button" class="ghost" id="col-all">Collapse all</button></div>
     <label class="check" id="fav-only-row" hidden><input type="checkbox" id="fav-only"> Only my favourite teams</label>
+    <div class="picks" id="picks" hidden></div>
     <p class="mut" id="daily-note">Loading matches…</p>
     <div id="matches"></div>
   </section>
@@ -144,6 +200,31 @@
     <p class="mut" id="rec-sum"></p>
     <div id="rec-list"></div>
   </details>
+  </div>
+
+  <div id="view-tables" hidden>
+    <section class="card">
+      <h2>League tables</h2>
+      <p class="mut" id="t-note">Loading tables…</p>
+      <input id="t-search" type="search" placeholder="Search team, league or country" aria-label="Search tables">
+      <div id="t-list"></div>
+      <p class="mut">Tables are worked out from the results we hold for the current season, so they can differ from official tables if a match is missing. Tap a team for its page.</p>
+    </section>
+  </div>
+
+  <div id="view-myteams" hidden>
+    <section class="card">
+      <h2>My teams</h2>
+      <div class="row" style="grid-template-columns:1fr auto"><input id="mt-input" list="teams" placeholder="Add a team to follow" aria-label="Add a team to follow"><button type="button" id="mt-add" style="width:auto">Follow</button></div>
+      <p class="err" id="mt-err"></p>
+      <div id="mt-list"></div>
+      <p class="mut">Your followed teams are saved on this device. If you sign in, favourites saved in your account also show here.</p>
+    </section>
+  </div>
+
+  <dialog id="team-dlg"><div id="team-body"></div><button type="button" class="ghost" id="team-close" style="margin-top:10px">Close</button></dialog>
+
+  <div id="view-predict" hidden>
 
   <h2 id="custom">Predict any match</h2>
   <div class="card">
@@ -193,10 +274,12 @@
     <table id="acc-cal"></table>
     <p class="mut">In a well-calibrated model the last two columns are close. Rows with few matches are noisier. Injury adjustments are not covered by this test.</p>
   </details>
+  </div>
   <p class="mut">Predictions are probabilities from historical patterns, not certainties. Football has a lot of randomness.</p>
   <footer>
     <img class="foot-logo" src="assets/logo-small.png" width="150" height="150" alt="ACPS Hub" loading="lazy">
     <b>© 2026 ACPS HUB. All rights reserved.</b><br>
+    <span class="mut">Some African league data from <a href="https://www.thesportsdb.com" target="_blank" rel="noopener">TheSportsDB</a>. Visitor counts, if enabled, use GoatCounter: no cookies, no personal data.</span><br>
     Developed by Allan.<br>
     Building smart solutions for better communities through technology and innovation
   </footer>
@@ -240,6 +323,7 @@ async function loadDaily() {
     daily = await res.json();
     renderDays();
     renderRecord(daily.record);
+    if (typeof renderMyTeams === 'function' && !$('view-myteams').hidden) renderMyTeams();
   } catch (e) { $('daily-note').textContent = 'Daily matches could not be loaded. You can still predict any match below.'; }
 }
 
@@ -259,6 +343,8 @@ function renderRecord(r) {
 function dayLabel(d) {
   const today = new Date(), next = new Date();
   next.setDate(next.getDate() + 1);
+  const prev = new Date(); prev.setDate(prev.getDate() - 1);
+  if (d === iso(prev)) return 'Yesterday';
   if (d === iso(today)) return 'Today';
   if (d === iso(next)) return 'Tomorrow';
   return new Date(d + 'T12:00:00').toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
@@ -266,7 +352,9 @@ function dayLabel(d) {
 
 function renderDays() {
   const today = iso(new Date());
-  const days = [...new Set([today, ...daily.fixtures.map(localDay).filter(d => d >= today)])].sort();
+  const yest = new Date(); yest.setDate(yest.getDate() - 1);
+  const first = iso(yest);       // yesterday stays visible so final scores can be checked
+  const days = [...new Set([today, ...daily.fixtures.map(localDay).filter(d => d >= first)])].sort();
   $('days').innerHTML = days.map(d => `<button type="button" data-day="${d}" aria-pressed="${d === day}">${esc(dayLabel(d))}</button>`).join('');
   renderMatches();
 }
@@ -283,24 +371,41 @@ function verdict(f) {
   return p[key] < 45 ? `Too close to call (slight edge: ${label}, ${p[key]}%)` : `${label} (${p[key]}%)`;
 }
 
+const OUT = {home_win: 'Home win', draw: 'Draw', away_win: 'Away win'};
+const SITE_URL = location.protocol === 'file:' ? '' : location.origin + location.pathname;
+function shareText(f) {
+  const q = f.prediction;
+  const what = q ? `${verdict(f)}` : 'no prediction yet';
+  return `${f.home} v ${f.away} (${f.competition}): ${f.final ? `final ${f.final.score}. We said ` : ''}${what}. ACPS-HUB Football Predictor, not betting advice.${SITE_URL ? ' ' + SITE_URL : ''}`;
+}
+
 function matchCard(f, i) {
-  const time = f.kickoff_utc ? new Date(f.kickoff_utc).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}) : 'Time not listed';
-  const started = f.kickoff_utc && new Date(f.kickoff_utc) < new Date() ? ' · kick-off time has passed' : '';
+  const time = f.final ? 'Full time' : f.kickoff_utc ? new Date(f.kickoff_utc).toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}) : 'Time not listed';
+  const started = !f.final && f.kickoff_utc && new Date(f.kickoff_utc) < new Date() ? ' · kick-off time has passed' : '';
+  const fin = f.final ? `<span class="final ${f.final.right === null ? '' : f.final.right ? 'ok' : 'no'}">${esc(f.final.score)}${f.final.right === null ? '' : f.final.right ? ' ✓' : ' ✗'}</span>` : '';
   const q = f.prediction;
   const bar = q ? ['home_win', 'draw', 'away_win'].map((k, n) =>
     `<div style="width:${q.probabilities[k]}%;background:var(${['--home', '--draw', '--away'][n]})"></div>`).join('') : '';
-  return `<details class="match"><summary>
-      <span class="teams">${esc(f.home)} v ${esc(f.away)}</span>
+  const verdictLine = f.final && q
+    ? `<div><b>We said: ${esc(verdict(f))}</b> · Result: ${OUT[f.final.outcome]}</div>` : `<div><b>${q ? esc(verdict(f)) : ''}</b></div>`;
+  const share = `<div class="share"><button type="button" data-share="${i}">Share</button>
+      <button type="button" data-team="${esc(f.home)}">${esc(f.home)} page</button><button type="button" data-team="${esc(f.away)}">${esc(f.away)} page</button>
+      <a target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(shareText(f))}">WhatsApp</a></div>`;
+  const noPast = f.final && !q;      // score-only rows have no form tables
+  return `<details class="match" id="m${i}"><summary>
+      <span class="teams">${esc(f.home)} v ${esc(f.away)}${fin}</span>
       <div class="mut">${esc(time)}${started}${f.neutral ? ' · neutral venue' : ''}</div>
-      ${q ? `<div class="bar">${bar}</div><div><b>${esc(verdict(f))}</b></div>
+      ${q ? `<div class="bar">${bar}</div>${verdictLine}
       <div class="mut">Home ${q.probabilities.home_win}% · Draw ${q.probabilities.draw}% · Away ${q.probabilities.away_win}%</div>`
       : `<div class="mut">No prediction. ${esc(f.reason || '')}</div>`}
     </summary>
-    ${q ? `<p>Most likely score: <b>${q.likely_score.score}</b> (${q.likely_score.probability}% chance). Expected goals: ${q.expected_goals.home} – ${q.expected_goals.away}.</p>` : ''}
-    <p class="mut">Form, newest first: ${esc(f.home)} ${formLine(f.recent.home)} &nbsp; ${esc(f.away)} ${formLine(f.recent.away)}</p>
+    ${q && q.likely_score ? `<p>Most likely score: <b>${q.likely_score.score}</b> (${q.likely_score.probability}% chance). Expected goals: ${q.expected_goals.home} – ${q.expected_goals.away}.</p>` : ''}
+    ${noPast ? '' : `<p class="mut">Form, newest first: ${esc(f.home)} ${formLine(f.recent.home)} &nbsp; ${esc(f.away)} ${formLine(f.recent.away)}</p>
     ${results(f.recent.home, f.home)}${results(f.recent.away, f.away)}
-    ${f.meetings.length ? results(f.meetings, `Last meetings, from ${f.home}'s side`) : ''}
-    ${q ? `<button type="button" class="ghost" style="margin-top:10px" data-match="${i}">Add injuries / full analysis</button>` : ''}
+    ${f.meetings.length ? results(f.meetings, `Last meetings, from ${f.home}'s side`) : ''}`}
+    ${f.final && !q ? `<p class="mut">${esc(f.reason || '')}</p>` : ''}
+    ${share}
+    ${q && !f.final ? `<button type="button" class="ghost" style="margin-top:10px" data-match="${i}">Add injuries / full analysis</button>` : ''}
   </details>`;
 }
 
@@ -310,22 +415,102 @@ function renderMatches() {
   const fav = window.acpsFavOnly ? window.acpsFavourites : null;
   const shown = all.filter(([f]) => `${f.home} ${f.away} ${f.competition}`.toLowerCase().includes(term))
     .filter(([f]) => !fav || fav.has(f.home) || fav.has(f.away))
-    .sort(([a], [b]) => a.competition.localeCompare(b.competition) || (a.kickoff_utc || '').localeCompare(b.kickoff_utc || ''));
+    .sort(([a], [b]) => (a.kickoff_utc || '').localeCompare(b.kickoff_utc || '') || a.home.localeCompare(b.home));
   $('day-title').textContent = day === iso(new Date()) ? "Today's matches" : `Matches: ${dayLabel(day)}`;
   const notes = [shown.length ? `${shown.length} match${shown.length === 1 ? '' : 'es'}. Tap one to see past results.`
     : all.length ? 'No matches fit your search.' : 'No matches listed for this day in our sources. That does not mean none are being played.'];
+  const hours = (Date.now() - new Date(daily.generated_at).getTime()) / 36e5;
+  if (hours > 30) notes.push(`Warning: this list is ${Math.floor(hours / 24)} day(s) old. The automatic update is late, so matches shown may be out of date.`);
   if (Object.values(daily.sources).some(s => !s.ok)) notes.push('A fixture source failed on the last update, so some matches may be missing.');
   notes.push(`Updated ${new Date(daily.generated_at).toLocaleString()}. Results data through ${daily.data_through}.`);
   $('daily-note').textContent = notes.join(' ');
-  let league = '';
-  $('matches').innerHTML = shown.map(([f, i]) => {
-    const head = f.competition !== league ? `<div class="league">${esc(league = f.competition)}</div>` : '';
-    return head + matchCard(f, i);
+  $('matches').innerHTML = groupMatches(shown);
+  renderPicks(all);
+}
+
+// ---------------------------------------------------------------- top picks of the day
+const PICK_MIN = 55, PICK_MAX = 5;
+function renderPicks(all) {
+  const box = $('picks');
+  const now = new Date();
+  const cands = all.filter(([f]) => f.prediction && !f.final && !(f.kickoff_utc && new Date(f.kickoff_utc) < now))
+    .map(([f, i]) => [f, i, f.prediction.probabilities[f.prediction.pick]])
+    .filter(([, , p]) => p >= PICK_MIN).sort((a, b) => b[2] - a[2]).slice(0, PICK_MAX);
+  if (!all.some(([f]) => !f.final)) { box.hidden = true; return; }
+  const label = f => ({home_win: `${f.home} to win`, draw: 'Draw', away_win: `${f.away} to win`}[f.prediction.pick]);
+  box.innerHTML = '<h3>Top picks of the day</h3>' + (cands.length
+    ? '<ol>' + cands.map(([f, i, p]) => `<li><button type="button" data-goto="${i}">${esc(f.home)} v ${esc(f.away)}</button>: <b>${esc(label(f))}</b> (${p}%) <span class="mut">${esc(f.league || '')}</span></li>`).join('') + '</ol>'
+    : '<p class="mut">No strong favourites for this day (none above ' + PICK_MIN + '%).</p>')
+    + '<p class="mut" style="margin:6px 0 0">These are the most confident forecasts that have not started. Even 70% means it fails 3 times in 10. Not betting advice.</p>';
+  box.hidden = false;
+}
+
+// ---------------------------------------------------------------- country / league groups
+let folded = {};
+try { folded = JSON.parse(localStorage.getItem('acps-folded') || '{}'); } catch (e) { folded = {}; }
+const saveFolded = () => { try { localStorage.setItem('acps-folded', JSON.stringify(folded)); } catch (e) {} };
+// older cached fixtures.json files have no country/league fields, so fall back to the "Country: League" text
+const where = f => {
+  const parts = f.competition.split(': ');
+  return {country: f.country || (parts.length > 1 ? parts[0] : 'International'),
+          league: f.league || (parts.length > 1 ? parts.slice(1).join(': ') : f.competition), rank: f.rank ?? 999};
+};
+
+function groupMatches(shown) {
+  const countries = new Map();
+  for (const [f, i] of shown) {
+    const w = where(f);
+    if (!countries.has(w.country)) countries.set(w.country, {name: w.country, rank: w.rank, count: 0, leagues: new Map()});
+    const c = countries.get(w.country);
+    c.rank = Math.min(c.rank, w.rank); c.count++;
+    if (!c.leagues.has(w.league)) c.leagues.set(w.league, {name: w.league, rank: w.rank, items: []});
+    c.leagues.get(w.league).items.push([f, i]);
+  }
+  const searching = $('search').value.trim() !== '';        // while searching, show every match
+  const open = key => searching || !folded[key] ? ' open' : '';
+  return [...countries.values()].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name)).map(c => {
+    const leagues = [...c.leagues.values()].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name)).map(l => {
+      const key = c.name + '|' + l.name;
+      return `<details class="grp league-grp" data-key="${esc(key)}"${open(key)}><summary><span class="gname">${esc(l.name)}</span><span class="count">${l.items.length}</span></summary>` +
+        l.items.map(([f, i]) => matchCard(f, i)).join('') + '</details>';
+    }).join('');
+    return `<details class="grp country" data-key="${esc(c.name)}"${open(c.name)}><summary><span class="gname">${esc(c.name)}</span><span class="count">${c.count}</span></summary>${leagues}</details>`;
   }).join('');
 }
+$('matches').addEventListener('toggle', e => {                // remember what the visitor opened or closed
+  const d = e.target;
+  if (!d.classList || !d.classList.contains('grp') || $('search').value.trim()) return;
+  if (d.open) delete folded[d.dataset.key]; else folded[d.dataset.key] = true;
+  saveFolded();
+}, true);
+$('exp-all').addEventListener('click', () => { folded = {}; saveFolded(); if (daily) renderMatches(); });
+$('col-all').addEventListener('click', () => {
+  document.querySelectorAll('#matches .country').forEach(d => { folded[d.dataset.key] = true; });
+  saveFolded(); if (daily) renderMatches();
+});
 
 $('days').addEventListener('click', e => { if (e.target.dataset.day) { day = e.target.dataset.day; renderDays(); } });
 $('search').addEventListener('input', () => daily && renderMatches());
+document.addEventListener('click', async e => {
+  const t = e.target.closest ? e.target.closest('[data-share],[data-goto]') : null;
+  if (!t) return;
+  if (t.dataset.goto !== undefined) {                       // jump from Top picks to the match
+    const el = $('m' + t.dataset.goto);
+    if (!el) return;
+    for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+    el.open = true; el.scrollIntoView({behavior: 'smooth', block: 'center'});
+    return;
+  }
+  const f = daily.fixtures[t.dataset.share];
+  if (!f) return;
+  const text = shareText(f);
+  try {
+    if (navigator.share) { await navigator.share({text}); return; }
+  } catch (err) { if (err && err.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); t.textContent = 'Copied'; }
+  catch (err) { t.textContent = 'Copy failed'; }
+  setTimeout(() => { t.textContent = 'Share'; }, 2000);
+});
 $('matches').addEventListener('click', e => {
   const f = daily.fixtures[e.target.dataset.match];
   if (!f) return;
@@ -419,6 +604,150 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
     $('install-text').textContent = 'To install on iPhone: tap the Share button in Safari, then "Add to Home Screen".';
     $('install').hidden = false;
   }
+})();
+</script>
+<script>
+// ------------------------------------------------ theme, tabs, tables, team pages, my teams
+(() => {
+  const root = document.documentElement, btn = $('theme-btn');
+  const dark = () => root.dataset.theme ? root.dataset.theme === 'dark' : !matchMedia('(prefers-color-scheme: light)').matches;
+  const label = () => { btn.textContent = dark() ? '☀ Light' : '☾ Dark'; };
+  btn.addEventListener('click', () => {
+    root.dataset.theme = dark() ? 'light' : 'dark';
+    try { localStorage.setItem('acps-theme', root.dataset.theme); } catch (e) {}
+    label();
+  });
+  label();
+})();
+
+let tabsData = null, tabsPromise = null;
+function loadTables() {
+  if (!tabsPromise) tabsPromise = (STATIC ? fetch('tables.json', {cache: 'no-cache'}) : Promise.reject())
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { tabsData = d; return d; })
+    .catch(() => { tabsData = {tables: [], teams: {}}; tabsPromise = null; return tabsData; });
+  return tabsPromise;
+}
+const ord = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 >> 3 ^ 1) && n % 10 < 4 ? n % 10 : 0]);
+const formChips = f => [...f].map(c => `<span class="res ${c}">${c}</span>`).join('');
+const FAV_KEY = 'acps-favs';
+function localFavs() { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch (e) { return []; } }
+function saveFavs(a) { try { localStorage.setItem(FAV_KEY, JSON.stringify(a)); } catch (e) {} }
+const allFavs = () => [...new Set([...localFavs(), ...(window.acpsFavourites ? [...window.acpsFavourites] : [])])];
+
+// ---- tabs
+function showTab(name) {
+  if (!['matches', 'tables', 'myteams', 'predict'].includes(name)) name = 'matches';
+  for (const t of ['matches', 'tables', 'myteams', 'predict']) $('view-' + t).hidden = t !== name;
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  try { localStorage.setItem('acps-tab', name); } catch (e) {}
+  if (name === 'tables') renderTables();
+  if (name === 'myteams') renderMyTeams();
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { showTab(b.dataset.tab); scrollTo(0, 0); } });
+
+// ---- league tables
+async function renderTables() {
+  const d = await loadTables();
+  const q = $('t-search').value.trim().toLowerCase();
+  if (!d.tables.length) { $('t-note').textContent = 'League tables are not available right now.'; $('t-list').innerHTML = ''; return; }
+  $('t-note').textContent = '';
+  const mine = new Set(allFavs());
+  const byCountry = new Map();
+  for (const t of d.tables) {
+    if (q && !(`${t.country} ${t.league}`.toLowerCase().includes(q) || t.rows.some(r => r[0].toLowerCase().includes(q)))) continue;
+    if (!byCountry.has(t.country)) byCountry.set(t.country, []);
+    byCountry.get(t.country).push(t);
+  }
+  let first = true;
+  $('t-list').innerHTML = [...byCountry].map(([country, ts]) => {
+    const open = q || first ? ' open' : ''; first = false;
+    return `<details class="grp"${open}><summary><span class="gname">${esc(country)}</span><span class="mut">${ts.length} league${ts.length > 1 ? 's' : ''}</span></summary>` +
+      ts.map(t => `<div style="padding:0 10px 10px"><h3 style="margin:8px 0 2px">${esc(t.league)}</h3>
+        <p class="mut" style="margin:0 0 4px">Season from ${esc(t.from)}, latest match ${esc(t.to)}</p>
+        <table class="lt"><tr><th>#</th><th class="tn">Team</th><th>P</th><th class="wdl">W</th><th class="wdl">D</th><th class="wdl">L</th><th>GD</th><th>Pts</th><th>Form</th></tr>` +
+        t.rows.map((r, i) => `<tr${mine.has(r[0]) ? ' class="me"' : ''}><td>${i + 1}</td><td class="tn"><button type="button" class="tbtn" data-team="${esc(r[0])}">${esc(r[0])}</button></td>
+          <td>${r[1]}</td><td class="wdl">${r[2]}</td><td class="wdl">${r[3]}</td><td class="wdl">${r[4]}</td><td>${r[5] - r[6] > 0 ? '+' : ''}${r[5] - r[6]}</td><td class="pts">${r[7]}</td><td>${formChips(r[8])}</td></tr>`).join('') +
+        '</table></div>').join('') + '</details>';
+  }).join('') || '<p class="mut">No league or team matches your search.</p>';
+}
+$('t-search').addEventListener('input', renderTables);
+
+// ---- team page
+const rec = (a) => `<span>${a[0]}</span><span>${a[1]}</span><span>${a[2]}</span><span>${a[3]}</span><span>${a[4]}</span>`;
+async function openTeam(name) {
+  const d = await loadTables();
+  const t = d.teams[name];
+  const tbl = t && d.tables.find(x => x.code === t.code);
+  const fav = localFavs().includes(name);
+  const upcoming = daily ? daily.fixtures.map((f, i) => [f, i]).filter(([f]) => !f.final && (f.home === name || f.away === name))
+    .sort((a, b) => (a[0].kickoff_utc || a[0].date).localeCompare(b[0].kickoff_utc || b[0].date)).slice(0, 5) : [];
+  const tot = t ? t.home.map((v, i) => v + t.away[i]) : null;
+  $('team-body').innerHTML = `<h2 style="margin-bottom:2px">${esc(name)}</h2>
+    <p class="mut" style="margin:0 0 8px">${t ? `${esc(tbl.country)}: ${esc(tbl.league)} · ${ord(t.pos)} of ${t.of} · ${t.pts} pts` : 'No league table for this team'}</p>
+    <button type="button" class="star" data-fav="${esc(name)}" aria-pressed="${fav}">${fav ? '★ Following' : '☆ Follow'}</button>
+    ${t ? `<p style="margin:10px 0 4px">Form: ${formChips(t.last.slice(0, 5).map(r => r[3] > r[4] ? 'W' : r[3] === r[4] ? 'D' : 'L').reverse().join(''))}</p>
+    <div class="tgrid"><span class="hd"></span><span class="hd">W</span><span class="hd">D</span><span class="hd">L</span><span class="hd">GF</span><span class="hd">GA</span>
+      <span>Home</span>${rec(t.home)}<span>Away</span>${rec(t.away)}<span>Season</span>${rec(tot)}</div>` : ''}
+    <h3>Next matches</h3>
+    ${upcoming.length ? '<table>' + upcoming.map(([f]) => `<tr><td>${esc(dayLabel(localDay(f)))}</td><td>${esc(f.home)} v ${esc(f.away)}</td><td class="mut">${f.prediction ? esc(verdict(f)) : 'No prediction'}</td></tr>`).join('') + '</table>' : '<p class="mut">No upcoming match in the list.</p>'}
+    ${t ? `<h3>Last ${t.last.length} results</h3><table>` + t.last.map(r => `<tr><td class="mut">${esc(r[0])}</td><td>${r[2] === 'H' ? 'vs' : 'at'} ${esc(r[1])}</td><td><b>${r[3]}-${r[4]}</b></td><td><span class="res ${r[3] > r[4] ? 'W' : r[3] === r[4] ? 'D' : 'L'}">${r[3] > r[4] ? 'W' : r[3] === r[4] ? 'D' : 'L'}</span></td></tr>`).join('') + '</table>' : ''}`;
+  const dlg = $('team-dlg');
+  if (!dlg.open) dlg.showModal ? dlg.showModal() : dlg.setAttribute('open', '');
+}
+$('team-close').addEventListener('click', () => $('team-dlg').close());
+document.addEventListener('click', e => {
+  const tb = e.target.closest && e.target.closest('[data-team]');
+  if (tb) { openTeam(tb.dataset.team); return; }
+  const fb = e.target.closest && e.target.closest('[data-fav]');
+  if (fb) {
+    const n = fb.dataset.fav, a = localFavs(), i = a.indexOf(n);
+    if (i >= 0) a.splice(i, 1); else if (a.length < 30) a.push(n);
+    saveFavs(a);
+    const on = a.includes(n);
+    fb.setAttribute('aria-pressed', String(on)); fb.textContent = on ? '★ Following' : '☆ Follow';
+    if (!$('view-myteams').hidden) renderMyTeams();
+    if (!$('view-tables').hidden) renderTables();
+  }
+});
+
+// ---- my teams
+async function renderMyTeams() {
+  const d = await loadTables();
+  const favs = allFavs();
+  if (!favs.length) { $('mt-list').innerHTML = '<p class="mut">You are not following any team yet. Add one above, or open a team from a league table and tap Follow.</p>'; return; }
+  $('mt-list').innerHTML = favs.map(n => {
+    const t = d.teams[n], tbl = t && d.tables.find(x => x.code === t.code);
+    const next = daily ? daily.fixtures.filter(f => !f.final && (f.home === n || f.away === n))
+      .sort((a, b) => (a.kickoff_utc || a.date).localeCompare(b.kickoff_utc || b.date))[0] : null;
+    const fin = daily ? daily.fixtures.filter(f => f.final && (f.home === n || f.away === n)).slice(-1)[0] : null;
+    const last = t && t.last[0];
+    return `<div class="mt-card"><h3><button type="button" class="tbtn" data-team="${esc(n)}">${esc(n)}</button></h3>
+      <div class="mut">${t ? `${esc(tbl.league)} · ${ord(t.pos)} of ${t.of} · ${t.pts} pts · ` + formChips(t.last.slice(0, 5).map(r => r[3] > r[4] ? 'W' : r[3] === r[4] ? 'D' : 'L').reverse().join('')) : 'No league table for this team'}</div>
+      <div style="margin-top:6px">${next ? `<b>Next:</b> ${esc(dayLabel(localDay(next)))}, ${esc(next.home)} v ${esc(next.away)} ${next.prediction ? '· ' + esc(verdict(next)) : ''}` : '<span class="mut">No upcoming match in the list.</span>'}</div>
+      ${fin ? `<div><b>Latest:</b> ${esc(fin.home)} ${esc(fin.final.score)} ${esc(fin.away)}</div>` : last ? `<div><b>Last:</b> ${last[2] === 'H' ? 'vs' : 'at'} ${esc(last[1])} ${last[3]}-${last[4]}</div>` : ''}</div>`;
+  }).join('');
+}
+$('mt-add').addEventListener('click', () => {
+  const v = $('mt-input').value.trim(), known = [...$('teams').options].map(o => o.value);
+  const name = known.find(k => k.toLowerCase() === v.toLowerCase());
+  if (!name) { $('mt-err').textContent = v ? 'Pick a team from the suggestions.' : ''; return; }
+  const a = localFavs();
+  if (!a.includes(name) && a.length < 30) { a.push(name); saveFavs(a); }
+  $('mt-input').value = ''; $('mt-err').textContent = ''; renderMyTeams();
+});
+let startTab = 'matches'; try { startTab = localStorage.getItem('acps-tab') || 'matches'; } catch (e) {}
+showTab(startTab);
+</script>
+<script src="site-config.js" onerror="void 0"></script>
+<script>
+(() => {   // optional visitor counter (GoatCounter): cookie-free, no personal data. Off until a code is set in site-config.js.
+  const code = window.SITE_CONFIG && window.SITE_CONFIG.goatcounter;
+  if (!code || !/^[a-z0-9-]+$/i.test(code) || location.protocol === 'file:') return;
+  const s = document.createElement('script');
+  s.async = true; s.src = 'https://gc.zgo.at/count.js';
+  s.dataset.goatcounter = `https://${code}.goatcounter.com/count`;
+  document.head.appendChild(s);
 })();
 </script>
 <script src="firebase-config.js"></script>

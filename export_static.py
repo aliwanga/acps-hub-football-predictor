@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from predictor.tables import build_tables
 from predictor import injuries as inj
 from predictor.data import load_matches
 from predictor.fixtures import FIXTURES_CSV, daily_payload
@@ -194,6 +195,12 @@ def main() -> None:
     added = trackrecord.add_forecasts([f for f in daily["fixtures"] if not f.get("final")])
     daily["record"] = trackrecord.summary(trackrecord.load_log(), matches)
     print(f"Track record: {added} new forecasts saved, {daily['record']['settled']} scored so far")
+    try:
+        tabs = build_tables(matches)
+        (SITE / "tables.json").write_text(json.dumps(tabs, separators=(",", ":")))
+        print(f"Wrote site/tables.json ({len(tabs['tables'])} league tables, {len(tabs['teams'])} teams)")
+    except Exception as exc:                       # tables are a bonus: never stop the update
+        print(f"WARNING: league tables skipped: {exc}")
     (SITE / "fixtures.json").write_text(json.dumps(daily, separators=(",", ":")))
     print(f"Wrote site/fixtures.json ({len(daily['fixtures'])} upcoming fixtures, "
           f"{sum(1 for x in daily['fixtures'] if x['prediction'])} with predictions)")
