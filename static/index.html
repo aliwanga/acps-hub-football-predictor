@@ -76,7 +76,7 @@
   .topbar{display:flex;justify-content:flex-end;margin:0 0 6px}
   .topbar button{width:auto;padding:5px 12px;font-size:.8rem;background:none;color:var(--text);border:1px solid var(--line);font-weight:500}
   .tabs{display:flex;gap:6px;margin:0 0 12px;position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0}
-  .tabs button{flex:1;width:auto;padding:9px 4px;font-size:.88rem;background:var(--card);color:var(--text);border:1px solid var(--line);font-weight:600;border-radius:10px}
+  .tabs button{flex:1;width:auto;padding:9px 2px;font-size:.8rem;background:var(--card);color:var(--text);border:1px solid var(--line);font-weight:600;border-radius:10px}
   .tabs button[aria-selected="true"]{background:var(--accent);color:#06210f;border-color:var(--accent)}
   .lt{table-layout:auto} .lt td,.lt th{padding:6px 3px;text-align:center;white-space:nowrap}
   .lt td.tn,.lt th.tn{text-align:left;white-space:normal;width:100%}
@@ -90,6 +90,11 @@
   .tgrid{display:grid;grid-template-columns:1fr repeat(5,auto);gap:4px 10px;font-size:.88rem;align-items:center}
   .tgrid span:nth-child(6n+1){color:var(--mut)} .tgrid .hd{color:var(--mut);font-size:.75rem}
   .mt-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--bg)}
+  .lrow{padding:8px 0;border-bottom:1px solid var(--line)} .lrow .lg{font-size:.75rem;color:var(--mut)}
+  .lrow .ln{display:flex;gap:8px;align-items:center} .lrow .lt1{flex:1;min-width:0} .lrow .sc{font-weight:700;min-width:3.2em;text-align:center}
+  .lmin{min-width:3.2em;text-align:center;font-size:.8rem;font-weight:700;color:var(--bad)} .lmin.ft,.lmin.ns{color:var(--mut);font-weight:500}
+  .lh{margin:14px 0 2px;font-size:.9rem;color:var(--accent)}
+  .toast{position:fixed;left:12px;right:12px;top:12px;z-index:50;max-width:520px;margin:0 auto;background:var(--accent);color:#06210f;padding:10px 14px;border-radius:10px;font-weight:600;box-shadow:0 4px 18px rgba(0,0,0,.4)}
   .mt-card h3{margin:0 0 4px;font-size:1rem}
   .site-head{display:flex;align-items:center;gap:14px;margin:4px 0 14px;padding-bottom:14px;border-bottom:2px solid transparent;
         border-image:linear-gradient(90deg,var(--brand-blue),var(--accent)) 1}
@@ -178,6 +183,7 @@
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
     <button type="button" role="tab" data-tab="matches" aria-selected="true">Matches</button>
+    <button type="button" role="tab" data-tab="live" aria-selected="false" id="tab-live">Live</button>
     <button type="button" role="tab" data-tab="tables" aria-selected="false">Tables</button>
     <button type="button" role="tab" data-tab="myteams" aria-selected="false">My teams</button>
     <button type="button" role="tab" data-tab="predict" aria-selected="false">Predict</button>
@@ -202,6 +208,16 @@
   </details>
   </div>
 
+  <div id="view-live" hidden>
+    <section class="card">
+      <h2>Live scores</h2>
+      <p class="mut" id="live-note">Loading…</p>
+      <label class="check"><input type="checkbox" id="live-mine"> Only my teams</label>
+      <div id="live-list"></div>
+      <p class="mut">Scores come from football-data.org through our relay and refresh about every 30 seconds while this page is open. Coverage is limited to the main competitions on the free plan, and the minute can be a few seconds behind the stadium clock. Not betting advice.</p>
+    </section>
+  </div>
+
   <div id="view-tables" hidden>
     <section class="card">
       <h2>League tables</h2>
@@ -217,6 +233,9 @@
       <h2>My teams</h2>
       <div class="row" style="grid-template-columns:1fr auto"><input id="mt-input" list="teams" placeholder="Add a team to follow" aria-label="Add a team to follow"><button type="button" id="mt-add" style="width:auto">Follow</button></div>
       <p class="err" id="mt-err"></p>
+      <div class="mt-card" id="al-box"><b>Match alerts</b>
+        <p class="mut" style="margin:4px 0 8px" id="al-note"></p>
+        <button type="button" id="al-btn" style="width:auto">Turn on alerts</button></div>
       <div id="mt-list"></div>
       <p class="mut">Your followed teams are saved on this device. If you sign in, favourites saved in your account also show here.</p>
     </section>
@@ -286,6 +305,7 @@
 </main>
 
 <script src="engine.js" onerror="void 0"></script>
+<script src="live-config.js" onerror="void 0"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -637,11 +657,12 @@ const allFavs = () => [...new Set([...localFavs(), ...(window.acpsFavourites ? [
 
 // ---- tabs
 function showTab(name) {
-  if (!['matches', 'tables', 'myteams', 'predict'].includes(name)) name = 'matches';
-  for (const t of ['matches', 'tables', 'myteams', 'predict']) $('view-' + t).hidden = t !== name;
+  if (!['matches', 'live', 'tables', 'myteams', 'predict'].includes(name)) name = 'matches';
+  for (const t of ['matches', 'live', 'tables', 'myteams', 'predict']) $('view-' + t).hidden = t !== name;
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   try { localStorage.setItem('acps-tab', name); } catch (e) {}
   if (name === 'tables') renderTables();
+  if (name === 'live') renderLive();
   if (name === 'myteams') renderMyTeams();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { showTab(b.dataset.tab); scrollTo(0, 0); } });
@@ -736,6 +757,129 @@ $('mt-add').addEventListener('click', () => {
   if (!a.includes(name) && a.length < 30) { a.push(name); saveFavs(a); }
   $('mt-input').value = ''; $('mt-err').textContent = ''; renderMyTeams();
 });
+
+// ------------------------------------------------ live scores and alerts
+const LIVE_URL = window.LIVE_URL || null;
+let live = null, liveAt = 0;
+const SKIP_WORDS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'as', 'cd', 'club', 'the']);
+const normTeam = n => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ')
+  .split(' ').filter(w => w && !SKIP_WORDS.has(w)).join(' ');
+const sameTeam = (a, b) => { a = normTeam(a); b = normTeam(b); return !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a)))); };
+const followed = () => allFavs();
+const isMine = (...names) => followed().some(f => names.some(n => sameTeam(f, n)));
+
+function liveMinute(m, now = Date.now()) {
+  if (m.status === 'HT') return 'HT';
+  if (m.status === 'FT') return 'FT';
+  if (m.status !== 'LIVE') return '';
+  if (typeof m.minute === 'number') return Math.max(1, m.minute + Math.floor((now - liveAt) / 60000)) + "'";
+  const e = Math.floor((now - new Date(m.utc).getTime()) / 60000) + 1;     // estimate from kick-off time
+  if (!(e > 0)) return "1'";
+  return '~' + (e <= 45 ? e + "'" : e <= 60 ? "45+'" : Math.min(e - 15, 90) + "'");
+}
+function toast(msg) {
+  let t = $('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 9000);
+}
+function renderLive() {
+  const list = $('live-list');
+  if (!LIVE_URL) { $('live-note').innerHTML = 'Live scores are not switched on yet. The site owner needs to connect the live relay (see "Live scores" in the README).'; list.innerHTML = ''; return; }
+  if (!live) { $('live-note').textContent = 'Loading…'; return; }
+  const mine = $('live-mine').checked;
+  const ms = live.matches.filter(m => !mine || isMine(m.home, m.away, m.homeFull, m.awayFull));
+  const nLive = live.matches.filter(m => m.status === 'LIVE' || m.status === 'HT').length;
+  $('tab-live').textContent = nLive ? `Live (${nLive})` : 'Live';
+  $('live-note').textContent = `Updated ${new Date(liveAt).toLocaleTimeString()}${live.error ? '. ' + live.error : ''}`;
+  const row = m => {
+    const star = isMine(m.home, m.away, m.homeFull, m.awayFull) ? '★ ' : '';
+    const sc = m.score.home === null ? 'v' : `${m.score.home} - ${m.score.away}`;
+    const start = m.status === 'NS' && m.utc ? new Date(m.utc).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}) : liveMinute(m);
+    return `<div class="lrow"><div class="lg">${esc(m.country ? m.country + ': ' : '')}${esc(m.league)}</div>
+      <div class="ln"><span class="lmin ${m.status.toLowerCase()}" data-live="${m.id}">${esc(start)}</span>
+      <span class="lt1">${star}${esc(m.home)}</span><span class="sc">${sc}</span><span class="lt1" style="text-align:right">${esc(m.away)}${star ? '' : ''}</span></div></div>`;
+  };
+  const sec = (title, arr) => arr.length ? `<h3 class="lh">${title} (${arr.length})</h3>` + arr.map(row).join('') : '';
+  const by = (a, b) => (a.country + a.league).localeCompare(b.country + b.league) || String(a.utc).localeCompare(String(b.utc));
+  const html = sec('Live now', ms.filter(m => m.status === 'LIVE' || m.status === 'HT').sort(by)) +
+    sec('Finished today', ms.filter(m => m.status === 'FT').sort(by)) +
+    sec('Coming up', ms.filter(m => m.status === 'NS').sort((a, b) => String(a.utc).localeCompare(String(b.utc)))) +
+    sec('Postponed', ms.filter(m => m.status === 'OFF').sort(by));
+  list.innerHTML = html || `<p class="mut">${mine ? 'None of your teams are in today\'s list.' : 'No matches in the live feed right now.'}</p>`;
+}
+$('live-mine').addEventListener('change', renderLive);
+setInterval(() => {                        // second-by-second clock for matches in play
+  if (!live || $('view-live').hidden) return;
+  for (const m of live.matches) if (m.status === 'LIVE') { const el = document.querySelector(`[data-live="${m.id}"]`); if (el) el.textContent = liveMinute(m); }
+}, 1000);
+
+async function pollLive() {
+  if (!LIVE_URL || document.hidden) return;
+  try {
+    const r = await fetch(LIVE_URL, {cache: 'no-store'});
+    const d = await r.json();
+    if (!r.ok && !(d.matches && d.matches.length)) throw new Error(d.error || r.status);
+    live = d; liveAt = Date.now();
+  } catch (e) {
+    if (!live) live = {matches: [], error: 'The live feed is not reachable right now.'}; else live.error = 'Could not refresh. Showing the last update.';
+    if (!liveAt) liveAt = Date.now();
+  }
+  if (!$('view-live').hidden) renderLive(); else if (live) renderLive();
+  checkAlerts();
+}
+
+// ---- alerts: 30 minutes before kick-off and at kick-off, for followed teams
+const ALERT_KEY = 'acps-alerts', SEEN_KEY = 'acps-notified', PRE_MINUTES = 30;
+const alertsWanted = () => { try { return localStorage.getItem(ALERT_KEY) === '1'; } catch (e) { return false; } };
+const seenSet = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY)) || []); } catch (e) { return new Set(); } };
+function markSeen(k) { const s = seenSet(); s.add(k); try { localStorage.setItem(SEEN_KEY, JSON.stringify([...s].slice(-200))); } catch (e) {} }
+async function notify(title, body, key) {
+  toast(`${title} ${body}`);
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg && reg.showNotification) await reg.showNotification(title, {body, tag: key, icon: 'assets/icon-192.png'});
+    else new Notification(title, {body, tag: key, icon: 'assets/icon-192.png'});
+  } catch (e) { /* the on-page message above still shows */ }
+}
+function checkAlerts() {
+  if (!alertsWanted() || !followed().length) return;
+  const now = Date.now(), seen = seenSet();
+  const key = (kind, h, a, d) => `${kind}|${normTeam(h)}|${normTeam(a)}|${d}`;
+  if (daily) for (const f of daily.fixtures) {
+    if (f.final || !f.kickoff_utc || !isMine(f.home, f.away)) continue;
+    const mins = (new Date(f.kickoff_utc).getTime() - now) / 60000, d = f.date;
+    const kp = key('pre', f.home, f.away, d), kk = key('ko', f.home, f.away, d);
+    if (mins > 0 && mins <= PRE_MINUTES && !seen.has(kp)) { markSeen(kp); notify('Your team plays soon', `${f.home} v ${f.away} starts in ${Math.ceil(mins)} min`, kp); }
+    if (mins <= 0 && mins > -2 && !seen.has(kk)) { markSeen(kk); notify('Kick-off!', `${f.home} v ${f.away} has just started`, kk); }
+  }
+  if (live) for (const m of live.matches) {
+    if (m.status !== 'LIVE' || !m.utc || !isMine(m.home, m.away, m.homeFull, m.awayFull)) continue;
+    const since = (now - new Date(m.utc).getTime()) / 60000, d = m.utc.slice(0, 10);
+    const kk = key('ko', m.home, m.away, d);
+    if (since < 6 && !seen.has(kk)) { markSeen(kk); notify('Kick-off!', `${m.home} v ${m.away} has started (${m.score.home ?? 0}-${m.score.away ?? 0})`, kk); }
+  }
+}
+function alertUi() {
+  const note = $('al-note'), btn = $('al-btn');
+  if (typeof Notification === 'undefined') { note.textContent = 'This browser cannot show notifications. You will still see an on-page message while the site is open.'; }
+  else if (Notification.permission === 'denied') { note.textContent = 'Notifications are blocked for this site in your browser settings. On-page messages still work.'; }
+  else if (alertsWanted() && Notification.permission === 'granted') { note.textContent = `On. You will be told ${PRE_MINUTES} minutes before, and at kick-off, for teams you follow. This only works while the site or installed app is open.`; }
+  else note.textContent = `Get a message ${PRE_MINUTES} minutes before and at kick-off for teams you follow. It only works while the site or installed app is open.`;
+  btn.textContent = alertsWanted() ? 'Turn off alerts' : 'Turn on alerts';
+}
+$('al-btn').addEventListener('click', async () => {
+  if (alertsWanted()) { try { localStorage.setItem(ALERT_KEY, '0'); } catch (e) {} alertUi(); return; }
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} }
+  try { localStorage.setItem(ALERT_KEY, '1'); } catch (e) {}
+  alertUi(); toast('Alerts are on for the teams you follow.'); checkAlerts();
+});
+alertUi();
+setInterval(checkAlerts, 15000);
+setInterval(pollLive, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(); });
+pollLive();
+
 let startTab = 'matches'; try { startTab = localStorage.getItem('acps-tab') || 'matches'; } catch (e) {}
 showTab(startTab);
 </script>

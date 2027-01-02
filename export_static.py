@@ -184,7 +184,7 @@ def main() -> None:
     shutil.copy(ROOT / "static" / "index.html", SITE / "index.html")
     shutil.copy(ROOT / "static" / "manifest.webmanifest", SITE / "manifest.webmanifest")
     shutil.copy(ROOT / "static" / "sw.js", SITE / "sw.js")
-    for name in ("account.js", "firebase-config.js", "site-config.js"):
+    for name in ("account.js", "firebase-config.js", "site-config.js", "live-config.js"):
         shutil.copy(ROOT / "static" / name, SITE / name)
     shutil.copytree(ROOT / "static" / "assets", SITE / "assets")     # logo, favicons, social card
     shutil.copy(ROOT / "static" / "assets" / "favicon.ico", SITE / "favicon.ico")

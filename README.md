@@ -61,6 +61,19 @@ The page has four tabs: **Matches**, **Tables**, **My teams** and **Predict**.
 - **My teams:** follow teams (saved on the device, merged with account favourites when signed in) to see their next match and latest result in one place.
 - **Theme:** the Light/Dark button at the top remembers your choice.
 
+## Live scores and match alerts
+
+The **Live** tab shows scores for matches in play, finished today and coming up. A website on GitHub Pages cannot hold a secret key or poll a data provider by itself, so a small free relay on Cloudflare does that and caches the answer for 30 seconds. The page asks the relay every 30 seconds while it is open, and the match minute ticks every second between updates. No provider updates faster than this, and the free football-data.org plan covers only the main competitions (no Kenyan league).
+
+**One-time setup (about 15 minutes, all free):**
+1. Register at football-data.org and copy your free API key. Never paste it into GitHub or into a chat.
+2. Sign up at cloudflare.com. Go to **Workers & Pages → Create → Hello World**, name it `acps-live`, click **Deploy**, then **Edit code**. Delete the sample and paste the whole of `worker/live-worker.js`. Click **Deploy**.
+3. In the worker, open **Settings → Variables and Secrets → Add**. Type `Secret`, name `FOOTBALL_DATA_KEY`, value your key. Save and deploy.
+4. Copy the worker address (it ends in `.workers.dev`). Open it in a browser: you should see JSON with `matches`.
+5. On GitHub, edit `static/live-config.js` and change `window.LIVE_URL = null;` to `window.LIVE_URL = "https://acps-live.YOURNAME.workers.dev";`. Commit. Do not re-upload this file afterwards or it will reset.
+
+**Alerts:** on the **My teams** tab, follow teams and press *Turn on alerts*. The site shows a message (and a phone or desktop notification if allowed) 30 minutes before kick-off and when the match starts. This only works while the site or the installed app is open; real background push notifications need a paid server. On iPhone, install the app from Safari first (Share, then Add to Home Screen).
+
 ## Kenyan and other African leagues
 
 `fetch_africa.py` downloads these from [TheSportsDB](https://www.thesportsdb.com) (credit shown in the page footer) because football-data.co.uk has none.
